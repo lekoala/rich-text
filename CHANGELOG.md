@@ -1,9 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Suggestion popups no longer use unsupported `aria-expanded` and have a configurable accessible name through
   `suggestionsLabel` (default `"Suggestions"`).
+- Runtime dependencies move to Squire 2.4.11, `@lekoala/floating` 0.3.1 and DOMPurify 3.5.2; the documented and
+  tested toolchain is Bun 1.5.0 with current Biome, TypeScript and Playwright.
+- Email auto-linking stays within recipient boundaries: an overlong local part cannot restart after punctuation into
+  a partial recipient, recipients with leading or trailing dots are not linked, and detection still initializes in
+  browsers without regex lookbehind support.
 - Readonly/disabled editors block editing keys, cut, paste, drop and mention insertion while retaining navigation/copy.
 - Reconfiguration emits pending `change` and restores focus/selection; content replacement resets undo buttons.
 - Link dialog rejections and invalid suggestion mentions report application events without uncaught errors.
