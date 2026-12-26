@@ -104,11 +104,13 @@ rich-text {
   color: var(--rt-button-pressed-fg);
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: focus outline does not conflict with the hover overlay. */
 .rt-button:focus-visible {
   outline: var(--rt-focus-width) solid var(--rt-focus);
   outline-offset: calc(var(--rt-focus-width) * -1);
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: disabled buttons cannot match the hover rule above. */
 .rt-button:disabled {
   opacity: 0.45;
   cursor: default;

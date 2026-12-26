@@ -104,8 +104,10 @@
       outline: var(--focus-ring-width) solid var(--form-invalid-border, var(--focus));
       outline-offset: calc(var(--focus-ring-width) * -1);
     }
-    .rt-composer rich-text,
+    .rt-composer rich-text { display: contents; }
+    /* biome-ignore lint/style/noDescendingSpecificity: composer layout intentionally overrides the shell after skin rules. */
     .rt-composer .rt-shell { display: contents; }
+    /* biome-ignore lint/style/noDescendingSpecificity: composer sizing intentionally overrides the shell after skin rules. */
     .rt-composer .rt-shell {
       --rt-min-height: 3rem;
       --rt-max-height: 18rem;

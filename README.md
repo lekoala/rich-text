@@ -221,7 +221,10 @@ box.options = {
   toolbarLabel: "Mise en forme",
   buttons: {
     bold: { label: "Gras", content: "G" },
-    link: { label: "Lien", content: () => Object.assign(document.createElement("i"), { className: "ti ti-link" }) },
+    link: {
+      label: "Lien",
+      content: () => Object.assign(document.createElement("i"), { className: "ti ti-link" }),
+    },
   },
   // Any async UI (e.g. a <dialog>) can replace window.prompt(); the answer still goes through isSafeHref.
   requestLink: ({ href }) => openLinkDialog(href),
@@ -295,25 +298,25 @@ import { RichText, RichTextElement, defineRichText, isSafeHref, DEFAULT_TOOLBAR 
 `new RichText(textarea, options)` enhances a textarea without the custom element; `<rich-text>` does the same
 declaratively and exposes the instance as `element.richText` (or `await element.whenReady()`).
 
-| Option          | Default           | Description                                                                         |
-| --------------- | ----------------- | ----------------------------------------------------------------------------------- |
-| `toolbar`       | `DEFAULT_TOOLBAR` | Commands in order, `\|` separates groups, `"none"` hides the toolbar.               |
-| `buttons`       | `{}`              | Per-command `{ label, content }` overrides.                                         |
-| `toolbarLabel`  | `"Formatting"`    | Accessible name of the toolbar.                                                     |
-| `suggestionsLabel` | `"Suggestions"` | Accessible name of the suggestion popup.                                            |
-| `suggestions`   | `[]`              | Suggestion providers (`trigger`, `search`, `kind`, `getLabel`, `getId`, `renderItem`, `insert`, `minChars`, `mentionType`). |
-| `requestLink`   | `window.prompt`   | `({ href, text, richText }) => string \| null \| Promise<…>`; `""` removes the link. |
+| Option             | Default           | Description                                                                                                                 |
+| ------------------ | ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `toolbar`          | `DEFAULT_TOOLBAR` | Commands in order, `\|` separates groups, `"none"` hides the toolbar.                                                       |
+| `buttons`          | `{}`              | Per-command `{ label, content }` overrides.                                                                                 |
+| `toolbarLabel`     | `"Formatting"`    | Accessible name of the toolbar.                                                                                             |
+| `suggestionsLabel` | `"Suggestions"`   | Accessible name of the suggestion popup.                                                                                    |
+| `suggestions`      | `[]`              | Suggestion providers (`trigger`, `search`, `kind`, `getLabel`, `getId`, `renderItem`, `insert`, `minChars`, `mentionType`). |
+| `requestLink`      | `window.prompt`   | `({ href, text, richText }) => string \| null \| Promise<…>`; `""` removes the link.                                        |
 
-| Method            | Description                                                                 |
-| ----------------- | --------------------------------------------------------------------------- |
-| `getHTML()`       | The serialized value (same as `textarea.value`).                            |
-| `setHTML(html)`   | Replace the content (sanitized) and update the textarea without `input`.   |
-| `sync()`          | Pull an externally changed `textarea.value` into the editor.               |
-| `refresh()`       | Re-read form, labels, fieldsets and states after the textarea moved.       |
-| `getMentions()`   | `{ type, id, label }[]` in document order.                                 |
-| `insertMention()` | Insert `{ id, label, type? }` at the selection.                            |
-| `focus()`         | Focus the editor.                                                          |
-| `dispose()`       | Remove the generated UI and listeners, restore the textarea. Idempotent.   |
+| Method            | Description                                                              |
+| ----------------- | ------------------------------------------------------------------------ |
+| `getHTML()`       | The serialized value (same as `textarea.value`).                         |
+| `setHTML(html)`   | Replace the content (sanitized) and update the textarea without `input`. |
+| `sync()`          | Pull an externally changed `textarea.value` into the editor.             |
+| `refresh()`       | Re-read form, labels, fieldsets and states after the textarea moved.     |
+| `getMentions()`   | `{ type, id, label }[]` in document order.                               |
+| `insertMention()` | Insert `{ id, label, type? }` at the selection.                          |
+| `focus()`         | Focus the editor.                                                        |
+| `dispose()`       | Remove the generated UI and listeners, restore the textarea. Idempotent. |
 
 Events are dispatched on the textarea and bubble: native `input`/`change`, and `richtext:invalid`,
 `richtext:files`, `richtext:linkerror`, `richtext:mentionselect`, `richtext:mentionremove`,
