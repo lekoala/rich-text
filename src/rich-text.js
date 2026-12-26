@@ -60,6 +60,23 @@ import { sanitizeToDOMFragment } from "./sanitize.js";
  * @property {(context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>} [requestLink]
  */
 
+/**
+ * Squire expects the matched text to be exactly the detected link. The e-mail alternative consumes one
+ * delimiter to prove the recipient boundary without a lookbehind, so hide that delimiter again in exec.
+ */
+class LinkDetectionRegExp extends RegExp {
+  /** @param {string} text */
+  exec(text) {
+    const match = super.exec(text);
+    if (!match?.[2]) return match;
+    const prefixLength = match[0].length - match[2].length;
+    if (!prefixLength) return match;
+    match[0] = match[0].slice(prefixLength);
+    match.index += prefixLength;
+    return match;
+  }
+}
+
 /** @type {Record<string, { label: string, text: string, toggle?: string }>} */
 const BUTTONS = {
   bold: { label: "Bold", text: "B", toggle: "B" },
@@ -893,12 +910,14 @@ export class RichText {
       return;
     }
 
-    // The word boundary can restart inside an email local part at punctuation; never link a partial recipient.
+    // Consume a delimiter before the recipient so detection cannot restart inside a long local part.
+    // LinkDetectionRegExp removes that delimiter from the exposed match; a lookbehind would be shorter,
+    // but it prevents the editor from initializing in browsers that do not implement lookbehind.
     const restricted = source
       .replace("(?:ht|f)tps?", "https?")
       .replace(urlStart, String.raw`(?:(\b(?:`)
-      .replace(emailStart, String.raw`((?<![\w\-.%+])[\w\-.%+]{1,64}@`);
-    this.squire.linkRegExp = new RegExp(restricted, pattern.flags);
+      .replace(emailStart, String.raw`(?:^|[^\w\-.%+])([\w\-.%+]{1,64}@`);
+    this.squire.linkRegExp = new LinkDetectionRegExp(restricted, pattern.flags);
   }
 
   /**

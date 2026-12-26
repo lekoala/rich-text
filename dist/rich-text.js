@@ -5169,6 +5169,19 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   }
 
   // src/rich-text.js
+  class LinkDetectionRegExp extends RegExp {
+    exec(text) {
+      const match = super.exec(text);
+      if (!match?.[2])
+        return match;
+      const prefixLength = match[0].length - match[2].length;
+      if (!prefixLength)
+        return match;
+      match[0] = match[0].slice(prefixLength);
+      match.index += prefixLength;
+      return match;
+    }
+  }
   var BUTTONS = {
     bold: { label: "Bold", text: "B", toggle: "B" },
     italic: { label: "Italic", text: "I", toggle: "I" },
@@ -5866,8 +5879,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         this.squire.linkRegExp = /(?!)/;
         return;
       }
-      const restricted = source.replace("(?:ht|f)tps?", "https?").replace(urlStart, String.raw`(?:(\b(?:`).replace(emailStart, String.raw`((?<![\w\-.%+])[\w\-.%+]{1,64}@`);
-      this.squire.linkRegExp = new RegExp(restricted, pattern.flags);
+      const restricted = source.replace("(?:ht|f)tps?", "https?").replace(urlStart, String.raw`(?:(\b(?:`).replace(emailStart, String.raw`(?:^|[^\w\-.%+])([\w\-.%+]{1,64}@`);
+      this.squire.linkRegExp = new LinkDetectionRegExp(restricted, pattern.flags);
     }
     _createSuggestionPopup() {
       const doc = this.source.ownerDocument;
