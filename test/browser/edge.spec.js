@@ -179,6 +179,21 @@ test.describe("sanitizer", () => {
     await expect(page.locator(".rt-editor a")).toHaveCount(1);
     await expect(page.locator(".rt-editor a")).toHaveAttribute("href", "https://ok.test");
     expect(await page.locator("#note").inputValue()).not.toContain('href="ftp:');
+
+    await page.evaluate(() => mount());
+    await page.locator(".rt-editor").click();
+    await page.keyboard.type("%41lice@example.com ");
+    await expect(page.locator(".rt-editor a")).toHaveAttribute("href", "mailto:%41lice@example.com");
+
+    await page.evaluate(() => mount());
+    await page.locator(".rt-editor").click();
+    await page.keyboard.type(`${"a".repeat(64)}.x@example.com `);
+    await expect(page.locator(".rt-editor a")).toHaveCount(0);
+
+    await page.evaluate(() => mount());
+    await page.locator(".rt-editor").click();
+    await page.keyboard.type("...alice@example.com ");
+    await expect(page.locator(".rt-editor a")).toHaveCount(0);
   });
 
   test("the sanitizer cannot be replaced through options", async ({ page }) => {
@@ -317,6 +332,14 @@ test.describe("paste", () => {
     await select();
     await paste(page, { "text/plain": "ftp://files.test" });
     await expect(page.locator("#note")).toHaveValue(/^<p>Hello(&nbsp;| )ftp:\/\/files\.test(<br>)?<\/p>$/);
+
+    // A punctuation-first recipient is linked whole, never restarted after the punctuation.
+    await page.evaluate(() => mount({ html: "<p>Hello world</p>" }));
+    await select();
+    await paste(page, { "text/plain": "%41lice@example.com" });
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>Hello <a href="mailto:%41lice@example.com">world</a></p>',
+    );
   });
 
   test("pasted and dropped files are handed to the application, never inserted", async ({

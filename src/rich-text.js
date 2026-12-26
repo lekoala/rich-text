@@ -60,6 +60,23 @@ import { sanitizeToDOMFragment } from "./sanitize.js";
  * @property {(context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>} [requestLink]
  */
 
+/**
+ * Squire expects the matched text to be exactly the detected link. The e-mail alternative consumes one
+ * delimiter to prove the recipient boundary without a lookbehind, so hide that delimiter again in exec.
+ */
+class LinkDetectionRegExp extends RegExp {
+  /** @param {string} text */
+  exec(text) {
+    const match = super.exec(text);
+    if (!match?.[2]) return match;
+    const prefixLength = match[0].length - match[2].length;
+    if (!prefixLength) return match;
+    match[0] = match[0].slice(prefixLength);
+    match.index += prefixLength;
+    return match;
+  }
+}
+
 /** @type {Record<string, { label: string, text: string, toggle?: string }>} */
 const BUTTONS = {
   bold: { label: "Bold", text: "B", toggle: "B" },
@@ -885,8 +902,26 @@ export class RichText {
    */
   _restrictLinkDetection() {
     const pattern = this.squire.linkRegExp;
-    const source = pattern.source.replace("(?:ht|f)tps?", "https?");
-    this.squire.linkRegExp = source === pattern.source ? /(?!)/ : new RegExp(source, pattern.flags);
+    const source = pattern.source;
+    const urlStart = String.raw`\b(?:((?:`;
+    const emailStart = String.raw`([\w\-.%+]{1,64}@`;
+    if (!source.startsWith(urlStart) || !source.includes("(?:ht|f)tps?") || !source.includes(emailStart)) {
+      this.squire.linkRegExp = /(?!)/;
+      return;
+    }
+
+    // Consume a delimiter before the recipient so detection cannot restart inside a long local part.
+    // LinkDetectionRegExp removes that delimiter from the exposed match; a lookbehind would be shorter,
+    // but it prevents the editor from initializing in browsers that do not implement lookbehind.
+    // Dots are valid only inside the local part: punctuation before or after it is never linked.
+    const restricted = source
+      .replace("(?:ht|f)tps?", "https?")
+      .replace(urlStart, String.raw`(?:(\b(?:`)
+      .replace(
+        emailStart,
+        String.raw`(?:^|[^\w\-.%+])((?=[\w\-.%+]{1,64}@)[\w%+-](?:[\w\-.%+]{0,62}[\w%+-])?@`,
+      );
+    this.squire.linkRegExp = new LinkDetectionRegExp(restricted, pattern.flags);
   }
 
   /**
