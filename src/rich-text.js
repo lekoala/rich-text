@@ -55,6 +55,7 @@ import { sanitizeToDOMFragment } from "./sanitize.js";
  * @property {string[] | string} [toolbar] Commands in order; `|` separates groups.
  * @property {Record<string, ToolbarButtonOverride>} [buttons] Per-command label/content overrides.
  * @property {string} [toolbarLabel] Accessible name of the toolbar. Defaults to "Formatting".
+ * @property {string} [suggestionsLabel] Accessible name of the suggestion popup. Defaults to "Suggestions".
  * @property {SuggestionProvider[]} [suggestions]
  * @property {(context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>} [requestLink]
  */
@@ -115,6 +116,7 @@ export class RichText {
      * toolbar: string[],
      * buttons: Record<string, ToolbarButtonOverride>,
      * toolbarLabel: string,
+     * suggestionsLabel: string,
      * suggestions: SuggestionProvider[],
      * requestLink: (context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>
      * }} */
@@ -122,6 +124,7 @@ export class RichText {
       toolbar: normalizeToolbar(options.toolbar),
       buttons: options.buttons ?? {},
       toolbarLabel: options.toolbarLabel ?? "Formatting",
+      suggestionsLabel: options.suggestionsLabel ?? "Suggestions",
       suggestions: options.suggestions ?? [],
       requestLink: options.requestLink ?? defaultLinkRequest,
     };
@@ -898,6 +901,7 @@ export class RichText {
     popup.className = "rt-suggestions";
     popup.id = `rt-suggestions-${++uid}`;
     popup.setAttribute("role", "listbox");
+    popup.setAttribute("aria-label", this.options.suggestionsLabel);
     popup.hidden = true;
     if ("showPopover" in popup) popup.setAttribute("popover", "manual");
     this.shell.append(popup);
@@ -907,7 +911,6 @@ export class RichText {
         "aria-autocomplete": "list",
         "aria-haspopup": "listbox",
         "aria-controls": popup.id,
-        "aria-expanded": "false",
       });
     }
 
@@ -1153,7 +1156,6 @@ export class RichText {
         // Hidden=false remains the functional fallback.
       }
     }
-    this._setSurfaceAttributes({ "aria-expanded": "true" });
     this._positionSuggestion();
     this._stopSuggestionAutoUpdate?.();
     this._stopSuggestionAutoUpdate = autoUpdate(null, this.suggestionPopup, () => this._positionSuggestion());
@@ -1275,7 +1277,7 @@ export class RichText {
     this._stopSuggestionAutoUpdate?.();
     this._stopSuggestionAutoUpdate = null;
     if (this.options.suggestions.length) {
-      this._setSurfaceAttributes({ "aria-activedescendant": null, "aria-expanded": "false" });
+      this._setSurfaceAttributes({ "aria-activedescendant": null });
     }
 
     if (this.suggestionPopup?.hasAttribute("popover")) {

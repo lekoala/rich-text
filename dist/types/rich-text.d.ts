@@ -58,6 +58,10 @@ export type RichTextOptions = {
      * Accessible name of the toolbar. Defaults to "Formatting".
      */
     toolbarLabel?: string;
+    /**
+     * Accessible name of the suggestion popup. Defaults to "Suggestions".
+     */
+    suggestionsLabel?: string;
     suggestions?: SuggestionProvider[];
     requestLink?: (context: {
         href: string;
@@ -74,6 +78,7 @@ export declare class RichText {
      * toolbar: string[],
      * buttons: Record<string, ToolbarButtonOverride>,
      * toolbarLabel: string,
+     * suggestionsLabel: string,
      * suggestions: SuggestionProvider[],
      * requestLink: (context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>
      * }} */
@@ -81,6 +86,7 @@ export declare class RichText {
         toolbar: string[];
         buttons: Record<string, ToolbarButtonOverride>;
         toolbarLabel: string;
+        suggestionsLabel: string;
         suggestions: SuggestionProvider[];
         requestLink: (context: {
             href: string;

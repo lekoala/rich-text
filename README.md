@@ -300,6 +300,7 @@ declaratively and exposes the instance as `element.richText` (or `await element.
 | `toolbar`       | `DEFAULT_TOOLBAR` | Commands in order, `\|` separates groups, `"none"` hides the toolbar.               |
 | `buttons`       | `{}`              | Per-command `{ label, content }` overrides.                                         |
 | `toolbarLabel`  | `"Formatting"`    | Accessible name of the toolbar.                                                     |
+| `suggestionsLabel` | `"Suggestions"` | Accessible name of the suggestion popup.                                            |
 | `suggestions`   | `[]`              | Suggestion providers (`trigger`, `search`, `kind`, `getLabel`, `getId`, `renderItem`, `insert`, `minChars`, `mentionType`). |
 | `requestLink`   | `window.prompt`   | `({ href, text, richText }) => string \| null \| Promise<…>`; `""` removes the link. |
 
