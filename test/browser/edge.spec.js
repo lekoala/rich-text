@@ -688,6 +688,38 @@ test.describe("suggestions", () => {
     await expect(page.locator(".rt-editor")).not.toContainText("b");
   });
 
+  test("suggestions expose only supported popup ARIA attributes", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() =>
+      mount({ options: { suggestions: [{ trigger: "@", search: () => ["Alice", "Bruno"] }] } }),
+    );
+    const editor = page.locator(".rt-editor");
+    const popup = page.locator(".rt-suggestions");
+    await expect(popup).toHaveAttribute("aria-label", "Suggestions");
+    expect(await editor.evaluate((node) => node.hasAttribute("aria-expanded"))).toBe(false);
+
+    await editor.click();
+    await page.keyboard.type("@");
+    await expect(page.locator(".rt-suggestion")).toHaveCount(2);
+    expect(await editor.evaluate((node) => node.hasAttribute("aria-expanded"))).toBe(false);
+    expect(await editor.getAttribute("aria-activedescendant")).toBe(
+      await page.locator(".rt-suggestion").first().getAttribute("id"),
+    );
+    await page.keyboard.press("Escape");
+    await expect(popup).toBeHidden();
+    expect(await editor.getAttribute("aria-activedescendant")).toBeNull();
+
+    await page.evaluate(() =>
+      mount({
+        options: {
+          suggestionsLabel: "Personnes",
+          suggestions: [{ trigger: "@", search: () => ["Alice"] }],
+        },
+      }),
+    );
+    await expect(page.locator(".rt-suggestions")).toHaveAttribute("aria-label", "Personnes");
+  });
+
   test("Escape dismisses until the query changes", async ({ page }) => {
     await open(page);
     await page.evaluate(() =>
@@ -702,7 +734,7 @@ test.describe("suggestions", () => {
     await expect(page.locator(".rt-suggestions")).toBeHidden();
     await page.keyboard.type("y");
     await expect(page.locator(".rt-suggestion")).toHaveText(["xy1", "xy2"]);
-    await expect(page.locator(".rt-editor")).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator(".rt-suggestions")).toBeVisible();
   });
 
   test("composition suppresses suggestions until it ends", async ({ page }) => {

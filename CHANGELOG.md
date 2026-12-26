@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Suggestion popups no longer use unsupported `aria-expanded` and have a configurable accessible name through
+  `suggestionsLabel` (default `"Suggestions"`).
 - Readonly/disabled editors block editing keys, cut, paste, drop and mention insertion while retaining navigation/copy.
 - Reconfiguration emits pending `change` and restores focus/selection; content replacement resets undo buttons.
 - Link dialog rejections and invalid suggestion mentions report application events without uncaught errors.

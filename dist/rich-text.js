@@ -4889,6 +4889,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         toolbar: normalizeToolbar(options.toolbar),
         buttons: options.buttons ?? {},
         toolbarLabel: options.toolbarLabel ?? "Formatting",
+        suggestionsLabel: options.suggestionsLabel ?? "Suggestions",
         suggestions: options.suggestions ?? [],
         requestLink: options.requestLink ?? defaultLinkRequest
       };
@@ -5546,6 +5547,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       popup.className = "rt-suggestions";
       popup.id = `rt-suggestions-${++uid}`;
       popup.setAttribute("role", "listbox");
+      popup.setAttribute("aria-label", this.options.suggestionsLabel);
       popup.hidden = true;
       if ("showPopover" in popup)
         popup.setAttribute("popover", "manual");
@@ -5554,8 +5556,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         this._setSurfaceAttributes({
           "aria-autocomplete": "list",
           "aria-haspopup": "listbox",
-          "aria-controls": popup.id,
-          "aria-expanded": "false"
+          "aria-controls": popup.id
         });
       }
       return popup;
@@ -5758,7 +5759,6 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
             this.suggestionPopup.showPopover();
         } catch {}
       }
-      this._setSurfaceAttributes({ "aria-expanded": "true" });
       this._positionSuggestion();
       this._stopSuggestionAutoUpdate?.();
       this._stopSuggestionAutoUpdate = autoUpdate(null, this.suggestionPopup, () => this._positionSuggestion());
@@ -5855,7 +5855,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       this._stopSuggestionAutoUpdate?.();
       this._stopSuggestionAutoUpdate = null;
       if (this.options.suggestions.length) {
-        this._setSurfaceAttributes({ "aria-activedescendant": null, "aria-expanded": "false" });
+        this._setSurfaceAttributes({ "aria-activedescendant": null });
       }
       if (this.suggestionPopup?.hasAttribute("popover")) {
         try {
