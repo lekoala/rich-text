@@ -5879,7 +5879,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         this.squire.linkRegExp = /(?!)/;
         return;
       }
-      const restricted = source.replace("(?:ht|f)tps?", "https?").replace(urlStart, String.raw`(?:(\b(?:`).replace(emailStart, String.raw`(?:^|[^\w\-.%+])([\w\-.%+]{1,64}@`);
+      const restricted = source.replace("(?:ht|f)tps?", "https?").replace(urlStart, String.raw`(?:(\b(?:`).replace(emailStart, String.raw`(?:^|[^\w\-.%+])((?=[\w\-.%+]{1,64}@)[\w%+-](?:[\w\-.%+]{0,62}[\w%+-])?@`);
       this.squire.linkRegExp = new LinkDetectionRegExp(restricted, pattern.flags);
     }
     _createSuggestionPopup() {

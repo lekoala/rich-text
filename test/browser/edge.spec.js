@@ -189,6 +189,11 @@ test.describe("sanitizer", () => {
     await page.locator(".rt-editor").click();
     await page.keyboard.type(`${"a".repeat(64)}.x@example.com `);
     await expect(page.locator(".rt-editor a")).toHaveCount(0);
+
+    await page.evaluate(() => mount());
+    await page.locator(".rt-editor").click();
+    await page.keyboard.type("...alice@example.com ");
+    await expect(page.locator(".rt-editor a")).toHaveCount(0);
   });
 
   test("the sanitizer cannot be replaced through options", async ({ page }) => {

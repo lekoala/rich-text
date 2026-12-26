@@ -913,10 +913,14 @@ export class RichText {
     // Consume a delimiter before the recipient so detection cannot restart inside a long local part.
     // LinkDetectionRegExp removes that delimiter from the exposed match; a lookbehind would be shorter,
     // but it prevents the editor from initializing in browsers that do not implement lookbehind.
+    // Dots are valid only inside the local part: punctuation before or after it is never linked.
     const restricted = source
       .replace("(?:ht|f)tps?", "https?")
       .replace(urlStart, String.raw`(?:(\b(?:`)
-      .replace(emailStart, String.raw`(?:^|[^\w\-.%+])([\w\-.%+]{1,64}@`);
+      .replace(
+        emailStart,
+        String.raw`(?:^|[^\w\-.%+])((?=[\w\-.%+]{1,64}@)[\w%+-](?:[\w\-.%+]{0,62}[\w%+-])?@`,
+      );
     this.squire.linkRegExp = new LinkDetectionRegExp(restricted, pattern.flags);
   }
 
