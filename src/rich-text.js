@@ -885,8 +885,20 @@ export class RichText {
    */
   _restrictLinkDetection() {
     const pattern = this.squire.linkRegExp;
-    const source = pattern.source.replace("(?:ht|f)tps?", "https?");
-    this.squire.linkRegExp = source === pattern.source ? /(?!)/ : new RegExp(source, pattern.flags);
+    const source = pattern.source;
+    const urlStart = String.raw`\b(?:((?:`;
+    const emailStart = String.raw`([\w\-.%+]{1,64}@`;
+    if (!source.startsWith(urlStart) || !source.includes("(?:ht|f)tps?") || !source.includes(emailStart)) {
+      this.squire.linkRegExp = /(?!)/;
+      return;
+    }
+
+    // The word boundary can restart inside an email local part at punctuation; never link a partial recipient.
+    const restricted = source
+      .replace("(?:ht|f)tps?", "https?")
+      .replace(urlStart, String.raw`(?:(\b(?:`)
+      .replace(emailStart, String.raw`((?<![\w\-.%+])[\w\-.%+]{1,64}@`);
+    this.squire.linkRegExp = new RegExp(restricted, pattern.flags);
   }
 
   /**

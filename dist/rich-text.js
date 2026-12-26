@@ -5859,8 +5859,15 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     }
     _restrictLinkDetection() {
       const pattern = this.squire.linkRegExp;
-      const source = pattern.source.replace("(?:ht|f)tps?", "https?");
-      this.squire.linkRegExp = source === pattern.source ? /(?!)/ : new RegExp(source, pattern.flags);
+      const source = pattern.source;
+      const urlStart = String.raw`\b(?:((?:`;
+      const emailStart = String.raw`([\w\-.%+]{1,64}@`;
+      if (!source.startsWith(urlStart) || !source.includes("(?:ht|f)tps?") || !source.includes(emailStart)) {
+        this.squire.linkRegExp = /(?!)/;
+        return;
+      }
+      const restricted = source.replace("(?:ht|f)tps?", "https?").replace(urlStart, String.raw`(?:(\b(?:`).replace(emailStart, String.raw`((?<![\w\-.%+])[\w\-.%+]{1,64}@`);
+      this.squire.linkRegExp = new RegExp(restricted, pattern.flags);
     }
     _createSuggestionPopup() {
       const doc = this.source.ownerDocument;
