@@ -912,7 +912,11 @@ export class RichText {
       const corrected = await this._assistant.transform(html, action, customInstruction, controller.signal);
       if (this._disposed || controller.signal.aborted || request !== this._assistantRequest) return;
       if (this.source.value !== html) return;
-      if (!this._assistantModule?.mentionsPreserved(html, corrected, this.source.ownerDocument)) {
+      const doc = this.source.ownerDocument;
+      if (!this._assistantModule?.hasAssistantContent(corrected, doc)) {
+        throw new Error("The writing assistant returned an empty correction.");
+      }
+      if (!this._assistantModule.mentionsPreserved(html, corrected, doc)) {
         throw new Error("The writing assistant changed a structured mention.");
       }
       this._assistantPending = { action, html: corrected, sourceHtml: html };

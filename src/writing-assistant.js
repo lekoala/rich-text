@@ -63,12 +63,25 @@ export function mentionsPreserved(beforeHtml, afterHtml, doc) {
     const template = doc.createElement("template");
     template.innerHTML = html;
     return [...template.content.querySelectorAll("[data-rt-mention]")].map(
-      (mention) => `${mention.getAttribute("data-rt-mention")}\0${mention.getAttribute("data-id") ?? ""}`,
+      (mention) =>
+        `${mention.getAttribute("data-rt-mention")}\0${mention.getAttribute("data-id") ?? ""}\0${mention.textContent?.trim() ?? ""}`,
     );
   };
   const before = identity(beforeHtml);
   const after = identity(afterHtml);
   return before.length === after.length && before.every((value, index) => value === after[index]);
+}
+
+/**
+ * The vocabulary is text-first: a correction without meaningful text is not a valid transformation of a non-empty draft.
+ * @param {string} html
+ * @param {Document} doc
+ * @returns {boolean}
+ */
+export function hasAssistantContent(html, doc) {
+  const template = doc.createElement("template");
+  template.innerHTML = html;
+  return Boolean(template.content.textContent?.trim());
 }
 
 /**

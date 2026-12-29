@@ -1140,18 +1140,19 @@ test.describe("writing assistant", () => {
     await expect(page.locator("#note")).toHaveValue("<blockquote><p>Quoted draft</p></blockquote>");
   });
 
-  test("rejects altered mentions and drops a stale answer after content replacement", async ({ page }) => {
+  test("rejects invalid corrections and drops a stale answer after content replacement", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {
-      let invalid = true;
+      let invalid = 0;
+      const invalidResponses = [
+        '<p>corrected <span data-rt-mention="person" data-id="p1" contenteditable="false"></span></p>',
+        "<p><br></p>",
+      ];
       window.LanguageModel = {
         availability: async () => "available",
         create: async () => ({
           prompt: async () => {
-            if (invalid) {
-              invalid = false;
-              return "<p>corrected text without the mention</p>";
-            }
+            if (invalid < invalidResponses.length) return invalidResponses[invalid++];
             return new Promise((resolve) => {
               window.resolveAssistant = () => resolve("<p>Assistant answer</p>");
             });
@@ -1169,6 +1170,15 @@ test.describe("writing assistant", () => {
     await assistant.click();
     await page.getByRole("menuitem", { name: "Proofread" }).click();
     await expect.poll(() => page.evaluate(() => window.events)).toContain("richtext:assistanterror");
+    await expect(page.locator(".rt-assistant-preview")).toBeHidden();
+
+    await assistant.click();
+    await page.getByRole("menuitem", { name: "Proofread" }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.events.filter((type) => type === "richtext:assistanterror").length),
+      )
+      .toBe(2);
     await expect(page.locator(".rt-assistant-preview")).toBeHidden();
 
     await assistant.click();
