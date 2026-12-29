@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { isSafeHref, matchSuggestionText, normalizeToolbar, toolbarGroups } from "../../src/helpers.js";
+import {
+  isSafeHref,
+  matchSuggestionText,
+  normalizeToolbar,
+  toolbarGroups,
+  toolbarSections,
+} from "../../src/helpers.js";
 
 describe("normalizeToolbar", () => {
   test("keeps known unique commands", () => {
@@ -13,6 +19,28 @@ describe("normalizeToolbar", () => {
   test("keeps group separators but drops empty groups", () => {
     expect(normalizeToolbar("| bold|italic | | nope | undo |")).toEqual(["bold", "|", "italic", "|", "undo"]);
     expect(normalizeToolbar(["nope", "|", "bold"])).toEqual(["bold"]);
+  });
+
+  test("keeps one inline-end separator with commands after it", () => {
+    expect(normalizeToolbar("bold italic | undo redo||link")).toEqual([
+      "bold",
+      "italic",
+      "|",
+      "undo",
+      "redo",
+      "||",
+      "link",
+    ]);
+    expect(normalizeToolbar("|| undo | redo")).toEqual(["||", "undo", "|", "redo"]);
+    expect(normalizeToolbar("bold | || | undo || redo")).toEqual(["bold", "||", "undo", "redo"]);
+    expect(normalizeToolbar("bold ||")).toEqual(["bold"]);
+  });
+
+  test("splits inline-start and inline-end sections", () => {
+    expect(toolbarSections(normalizeToolbar("bold italic | link || undo redo | blockquote"))).toEqual({
+      start: [["bold", "italic"], ["link"]],
+      end: [["undo", "redo"], ["blockquote"]],
+    });
   });
 
   test("the default toolbar is grouped", () => {

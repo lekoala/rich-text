@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Toolbar declarations accept `||` to move the following groups to the inline end, so secondary or
+  browser-native actions can be placed separately without changing keyboard order.
+
 ## 0.3.0
 
 - Suggestion popups no longer use unsupported `aria-expanded` and have a configurable accessible name through

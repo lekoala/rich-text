@@ -6,7 +6,7 @@ import {
   matchSuggestionText,
   mentionFromElement,
   normalizeToolbar,
-  toolbarGroups,
+  toolbarSections,
 } from "./helpers.js";
 import { sanitizeToDOMFragment } from "./sanitize.js";
 
@@ -52,7 +52,8 @@ import { sanitizeToDOMFragment } from "./sanitize.js";
  *   returns a Node (e.g. an icon).
  *
  * @typedef {Object} RichTextOptions
- * @property {string[] | string} [toolbar] Commands in order; `|` separates groups.
+ * @property {string[] | string} [toolbar] Commands in order; `|` separates groups and `||` moves
+ *   the following groups to the inline end.
  * @property {Record<string, ToolbarButtonOverride>} [buttons] Per-command label/content overrides.
  * @property {string} [toolbarLabel] Accessible name of the toolbar. Defaults to "Formatting".
  * @property {string} [suggestionsLabel] Accessible name of the suggestion popup. Defaults to "Suggestions".
@@ -578,31 +579,51 @@ export class RichText {
   _buildToolbar() {
     const doc = this.source.ownerDocument;
     this.toolbar.replaceChildren();
-    for (const commands of toolbarGroups(this.options.toolbar)) {
-      const group = doc.createElement("div");
-      group.className = "rt-group";
-      group.setAttribute("role", "group");
-      for (const command of commands) {
-        const config = BUTTONS[command];
-        if (!config) continue;
-        const override = this.options.buttons[command] ?? {};
-        const label = override.label ?? config.label;
-        const button = doc.createElement("button");
-        button.type = "button";
-        button.className = "rt-button";
-        button.dataset.command = command;
-        button.setAttribute("aria-label", label);
-        button.title = label;
-        const content = typeof override.content === "function" ? override.content() : override.content;
-        if (content instanceof Node) button.append(content);
-        else button.textContent = content ?? config.text;
-        if (config.toggle) button.setAttribute("aria-pressed", "false");
-        group.append(button);
+    const sections = toolbarSections(this.options.toolbar);
+    for (const commands of sections.start) {
+      const group = this._buildToolbarGroup(commands);
+      if (group) this.toolbar.append(group);
+    }
+    if (sections.end.length) {
+      const endSection = doc.createElement("div");
+      endSection.className = "rt-end";
+      for (const commands of sections.end) {
+        const group = this._buildToolbarGroup(commands);
+        if (group) endSection.append(group);
       }
-      if (group.children.length) this.toolbar.append(group);
+      if (endSection.children.length) this.toolbar.append(endSection);
     }
     this.toolbar.hidden = !this.toolbar.children.length;
     this._syncToolbarTabStops();
+  }
+
+  /**
+   * @param {string[]} commands
+   * @returns {HTMLDivElement | null}
+   */
+  _buildToolbarGroup(commands) {
+    const doc = this.source.ownerDocument;
+    const group = doc.createElement("div");
+    group.className = "rt-group";
+    group.setAttribute("role", "group");
+    for (const command of commands) {
+      const config = BUTTONS[command];
+      if (!config) continue;
+      const override = this.options.buttons[command] ?? {};
+      const label = override.label ?? config.label;
+      const button = doc.createElement("button");
+      button.type = "button";
+      button.className = "rt-button";
+      button.dataset.command = command;
+      button.setAttribute("aria-label", label);
+      button.title = label;
+      const content = typeof override.content === "function" ? override.content() : override.content;
+      if (content instanceof Node) button.append(content);
+      else button.textContent = content ?? config.text;
+      if (config.toggle) button.setAttribute("aria-pressed", "false");
+      group.append(button);
+    }
+    return group.children.length ? group : null;
   }
 
   /** @returns {HTMLButtonElement[]} */

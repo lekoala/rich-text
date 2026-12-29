@@ -946,6 +946,119 @@ test.describe("toolbar", () => {
     expect(groups.map((group) => group.end)).toEqual(["solid", "solid", "none"]);
   });
 
+  test("an inline-end separator pushes following groups to the end", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => mount({ options: { toolbar: "bold italic | link || undo redo" } }));
+    await expect(page.locator(".rt-group")).toHaveCount(3);
+    await expect(page.locator(".rt-end")).toHaveCount(1);
+
+    const metrics = await page.evaluate(() => {
+      const toolbar = rt.toolbar.getBoundingClientRect();
+      const groups = [...rt.toolbar.querySelectorAll(".rt-group")].map((group) =>
+        group.getBoundingClientRect(),
+      );
+      const style = getComputedStyle(rt.toolbar);
+      const endStyle = getComputedStyle(rt.toolbar.querySelector(".rt-end"));
+      return {
+        contentRight: toolbar.right - Number.parseFloat(style.paddingRight),
+        startEnd: groups[1].right,
+        endStart: groups[2].left,
+        endRight: groups[2].right,
+        endMargin: Number.parseFloat(endStyle.marginInlineStart),
+      };
+    });
+    expect(metrics.endMargin).toBeGreaterThan(100);
+    expect(metrics.endStart - metrics.startEnd).toBeGreaterThan(100);
+    expect(Math.abs(metrics.endRight - metrics.contentRight)).toBeLessThanOrEqual(1);
+
+    const wrapped = await page.evaluate(() => {
+      rt.shell.style.inlineSize = "8rem";
+      const toolbar = rt.toolbar.getBoundingClientRect();
+      const groups = [...rt.toolbar.querySelectorAll(".rt-group")].map((group) =>
+        group.getBoundingClientRect(),
+      );
+      const style = getComputedStyle(rt.toolbar);
+      return {
+        contentRight: toolbar.right - Number.parseFloat(style.paddingRight),
+        firstTop: groups[0].top,
+        endRight: groups[2].right,
+        endTop: groups[2].top,
+      };
+    });
+    expect(wrapped.endTop).toBeGreaterThan(wrapped.firstTop);
+    expect(Math.abs(wrapped.endRight - wrapped.contentRight)).toBeLessThanOrEqual(1);
+  });
+
+  test("inline-end alignment follows the rtl direction", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => mount({ options: { toolbar: "bold italic | link || undo redo" } }));
+
+    const metrics = await page.evaluate(() => {
+      rt.shell.dir = "rtl";
+      const toolbar = rt.toolbar.getBoundingClientRect();
+      const style = getComputedStyle(rt.toolbar);
+      const end = rt.toolbar.querySelector(".rt-end").getBoundingClientRect();
+      return {
+        contentLeft: toolbar.left + Number.parseFloat(style.paddingLeft),
+        endLeft: end.left,
+      };
+    });
+    expect(Math.abs(metrics.endLeft - metrics.contentLeft)).toBeLessThanOrEqual(1);
+  });
+
+  test("keyboard navigation crosses the inline-end boundary in both directions", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => mount({ options: { toolbar: "bold italic || link blockquote" } }));
+    await page.getByRole("button", { name: "Bold" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("button", { name: "Italic" })).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("button", { name: "Link" })).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.getByRole("button", { name: "Italic" })).toBeFocused();
+  });
+
+  test("wrapped inline-end groups align each row to the end", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => mount({ options: { toolbar: "bold || undo redo | link blockquote" } }));
+    await expect(page.locator(".rt-end .rt-group")).toHaveCount(2);
+
+    const metrics = await page.evaluate(() => {
+      rt.shell.style.inlineSize = "9rem";
+      const toolbar = rt.toolbar.getBoundingClientRect();
+      const style = getComputedStyle(rt.toolbar);
+      const groups = [...rt.toolbar.querySelectorAll(".rt-end .rt-group")].map((group) =>
+        group.getBoundingClientRect(),
+      );
+      return {
+        contentRight: toolbar.right - Number.parseFloat(style.paddingRight),
+        rights: groups.map((rect) => rect.right),
+        tops: groups.map((rect) => rect.top),
+      };
+    });
+    expect(metrics.tops[1]).toBeGreaterThan(metrics.tops[0]);
+    for (const right of metrics.rights) {
+      expect(Math.abs(right - metrics.contentRight)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test("a too narrow inline-end group keeps its leading buttons visible", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => mount({ options: { toolbar: "bold || undo redo" } }));
+
+    const metrics = await page.evaluate(() => {
+      rt.shell.style.inlineSize = "4rem";
+      const toolbar = rt.toolbar.getBoundingClientRect();
+      const style = getComputedStyle(rt.toolbar);
+      const undo = rt.toolbar.querySelector('[data-command="undo"]').getBoundingClientRect();
+      return {
+        contentLeft: toolbar.left + Number.parseFloat(style.paddingLeft),
+        undoLeft: undo.left,
+      };
+    });
+    expect(metrics.undoLeft).toBeGreaterThanOrEqual(metrics.contentLeft - 1);
+  });
+
   test("arrow keys move a single tab stop across groups", async ({ page }) => {
     await open(page);
     await page.evaluate(() => mount({ html: "<p>x</p>" }));

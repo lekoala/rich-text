@@ -1,6 +1,9 @@
 /** `|` separates toolbar groups. */
 export const TOOLBAR_SEPARATOR = "|";
 
+/** `||` moves the following toolbar groups to the inline end. */
+export const TOOLBAR_END_SEPARATOR = "||";
+
 export const DEFAULT_TOOLBAR = [
   "bold",
   "italic",
@@ -15,7 +18,9 @@ export const DEFAULT_TOOLBAR = [
   "redo",
 ];
 
-const TOOLBAR_COMMANDS = new Set(DEFAULT_TOOLBAR.filter((entry) => entry !== TOOLBAR_SEPARATOR));
+const TOOLBAR_COMMANDS = new Set(
+  DEFAULT_TOOLBAR.filter((entry) => entry !== TOOLBAR_SEPARATOR && entry !== TOOLBAR_END_SEPARATOR),
+);
 
 /**
  * @typedef {Object} SuggestionMatch
@@ -25,47 +30,75 @@ const TOOLBAR_COMMANDS = new Set(DEFAULT_TOOLBAR.filter((entry) => entry !== TOO
  */
 
 /**
- * Normalize a toolbar declaration while rejecting unknown commands. `|` starts a new group; empty groups
- * and leading/trailing separators are dropped.
+ * Normalize a toolbar declaration while rejecting unknown commands. `|` starts a new group and `||` moves
+ * the following groups to the inline end; empty groups and redundant separators are dropped.
  * @param {string[] | string | null | undefined} value
  * @returns {string[]}
  */
 export function normalizeToolbar(value) {
   if (value == null) return [...DEFAULT_TOOLBAR];
-  const entries = Array.isArray(value)
-    ? value
-    : String(value)
-        .replaceAll("|", " | ")
-        .split(/[\s,]+/);
+  const entries = Array.isArray(value) ? value : (String(value).match(/\|\||\||[^\s,|]+/g) ?? []);
   if (entries.length === 1 && entries[0] === "none") return [];
 
   /** @type {string[]} */
   const result = [];
+  let hasEndSeparator = false;
   for (const entry of entries) {
+    if (entry === TOOLBAR_END_SEPARATOR) {
+      while (result.at(-1) === TOOLBAR_SEPARATOR) result.pop();
+      if (!hasEndSeparator) {
+        result.push(entry);
+        hasEndSeparator = true;
+      }
+      continue;
+    }
     if (entry === TOOLBAR_SEPARATOR) {
-      if (result.length && result.at(-1) !== TOOLBAR_SEPARATOR) result.push(entry);
+      if (result.length && result.at(-1) !== TOOLBAR_SEPARATOR && result.at(-1) !== TOOLBAR_END_SEPARATOR) {
+        result.push(entry);
+      }
       continue;
     }
     if (!entry || !TOOLBAR_COMMANDS.has(entry) || result.includes(entry)) continue;
     result.push(entry);
   }
-  if (result.at(-1) === TOOLBAR_SEPARATOR) result.pop();
+  while (result.at(-1) === TOOLBAR_SEPARATOR || result.at(-1) === TOOLBAR_END_SEPARATOR) result.pop();
   return result;
 }
 
 /**
- * Split a normalized toolbar into its groups.
+ * Split a normalized toolbar into its inline-start and inline-end groups.
+ * @param {string[]} toolbar
+ * @returns {{ start: string[][], end: string[][] }}
+ */
+export function toolbarSections(toolbar) {
+  /** @type {string[][]} */
+  const start = [[]];
+  /** @type {string[][]} */
+  const end = [[]];
+  let section = start;
+  for (const entry of toolbar) {
+    if (entry === TOOLBAR_END_SEPARATOR) {
+      section = end;
+    } else if (entry === TOOLBAR_SEPARATOR) {
+      section.push([]);
+    } else {
+      section.at(-1)?.push(entry);
+    }
+  }
+  return {
+    start: start.filter((group) => group.length),
+    end: end.filter((group) => group.length),
+  };
+}
+
+/**
+ * Split a normalized toolbar into its groups, in display order.
  * @param {string[]} toolbar
  * @returns {string[][]}
  */
 export function toolbarGroups(toolbar) {
-  /** @type {string[][]} */
-  const groups = [[]];
-  for (const entry of toolbar) {
-    if (entry === TOOLBAR_SEPARATOR) groups.push([]);
-    else groups.at(-1)?.push(entry);
-  }
-  return groups.filter((group) => group.length);
+  const sections = toolbarSections(toolbar);
+  return [...sections.start, ...sections.end];
 }
 
 /**

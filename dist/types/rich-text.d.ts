@@ -47,7 +47,8 @@ export type ToolbarButtonOverride = {
 };
 export type RichTextOptions = {
     /**
-     * Commands in order; `|` separates groups.
+     * Commands in order; `|` separates groups and `||` moves
+     * the following groups to the inline end.
      */
     toolbar?: string[] | string;
     /**
@@ -223,6 +224,11 @@ export declare class RichText {
     /** @param {Event} event */
     _onDocumentPointerdown(event: Event): void;
     _buildToolbar(): void;
+    /**
+     * @param {string[]} commands
+     * @returns {HTMLDivElement | null}
+     */
+    _buildToolbarGroup(commands: string[]): HTMLDivElement | null;
     /** @returns {HTMLButtonElement[]} */
     _enabledToolbarButtons(): HTMLButtonElement[];
     /** @param {HTMLButtonElement | null} [preferred] */
