@@ -18,9 +18,10 @@ export const DEFAULT_TOOLBAR = [
   "redo",
 ];
 
-const TOOLBAR_COMMANDS = new Set(
-  DEFAULT_TOOLBAR.filter((entry) => entry !== TOOLBAR_SEPARATOR && entry !== TOOLBAR_END_SEPARATOR),
-);
+const TOOLBAR_COMMANDS = new Set([
+  ...DEFAULT_TOOLBAR.filter((entry) => entry !== TOOLBAR_SEPARATOR && entry !== TOOLBAR_END_SEPARATOR),
+  "ai",
+]);
 
 /**
  * @typedef {Object} SuggestionMatch

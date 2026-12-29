@@ -4,6 +4,9 @@
 
 - Toolbar declarations accept `||` to move the following groups to the inline end, so secondary or
   browser-native actions can be placed separately without changing keyboard order.
+- Add an experimental opt-in `ai` toolbar command and `writingAssistant` option for browsers exposing a usable
+  on-device `LanguageModel`. Actions are explicit, previewed before application, sanitized, undoable and cancelled
+  when the document changes; `auto` mode also yields to a detected Grammit assistant.
 
 ## 0.3.0
 

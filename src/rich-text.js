@@ -1,4 +1,4 @@
-import { autoUpdate, repositionAt } from "@lekoala/floating";
+import { autoUpdate, reposition, repositionAt } from "@lekoala/floating";
 import Squire from "squire-rte";
 import {
   isEditorEmpty,
@@ -59,6 +59,7 @@ import { sanitizeToDOMFragment } from "./sanitize.js";
  * @property {string} [suggestionsLabel] Accessible name of the suggestion popup. Defaults to "Suggestions".
  * @property {SuggestionProvider[]} [suggestions]
  * @property {(context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>} [requestLink]
+ * @property {false | "auto" | "native"} [writingAssistant] Native on-device writing assistance.
  */
 
 /**
@@ -88,6 +89,7 @@ const BUTTONS = {
   blockquote: { label: "Quote", text: "❝", toggle: "BLOCKQUOTE" },
   undo: { label: "Undo", text: "↶" },
   redo: { label: "Redo", text: "↷" },
+  ai: { label: "Writing assistant", text: "✦" },
 };
 
 /** Keys that never modify the document; any other key may replace a non-collapsed selection. */
@@ -136,7 +138,8 @@ export class RichText {
      * toolbarLabel: string,
      * suggestionsLabel: string,
      * suggestions: SuggestionProvider[],
-     * requestLink: (context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>
+     * requestLink: (context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>,
+     * writingAssistant: false | "auto" | "native",
      * }} */
     this.options = {
       toolbar: normalizeToolbar(options.toolbar),
@@ -145,6 +148,7 @@ export class RichText {
       suggestionsLabel: options.suggestionsLabel ?? "Suggestions",
       suggestions: options.suggestions ?? [],
       requestLink: options.requestLink ?? defaultLinkRequest,
+      writingAssistant: options.writingAssistant ?? false,
     };
 
     this._controller = new AbortController();
@@ -182,6 +186,26 @@ export class RichText {
     this._activeSuggestion = 0;
     /** @type {(() => void) | null} */
     this._stopSuggestionAutoUpdate = null;
+    this._assistantAvailability = "pending";
+    this._assistantExternal = false;
+    /** @type {typeof import("./writing-assistant.js") | null} */
+    this._assistantModule = null;
+    /** @type {import("./writing-assistant.js").NativeWritingAssistant | null} */
+    this._assistant = null;
+    /** @type {AbortController | null} */
+    this._assistantAbort = null;
+    this._assistantRequest = 0;
+    this._assistantBusy = false;
+    /** @type {{ action: string, html: string, sourceHtml: string } | null} */
+    this._assistantPending = null;
+    /** @type {(() => void) | null} */
+    this._stopAssistantMenuUpdate = null;
+    /** @type {(() => void) | null} */
+    this._stopAssistantPreviewUpdate = null;
+    /** @type {HTMLDivElement | null} */
+    this.assistantMenu = null;
+    /** @type {HTMLDivElement | null} */
+    this.assistantPreview = null;
 
     this.shell = source.ownerDocument.createElement("div");
     this.shell.className = "rt-shell";
@@ -217,6 +241,7 @@ export class RichText {
     this._bind();
     this._setEditorHTML(source.value);
     this._syncEditableState();
+    this._setupWritingAssistant();
   }
 
   /** @returns {string} */
@@ -311,12 +336,18 @@ export class RichText {
     clearTimeout(this._resetTimer);
     this._suggestionAbort?.abort();
     this._stopSuggestionAutoUpdate?.();
+    this._assistantAbort?.abort();
+    this._assistant?.destroy();
+    this._stopAssistantMenuUpdate?.();
+    this._stopAssistantPreviewUpdate?.();
     this._controller.abort();
     this._contextController?.abort();
     this._sourceObserver?.disconnect();
     this._fieldsetObserver?.disconnect();
     this.squire.destroy();
     this.suggestionPopup.remove();
+    this.assistantMenu?.remove();
+    this.assistantPreview?.remove();
     this.shell.remove();
 
     for (const { label, id } of this._generatedLabelIds) {
@@ -418,10 +449,16 @@ export class RichText {
   _onSquireEvent(event) {
     if (this._settingEditor) return;
     switch (event.type) {
-      case "input":
+      case "input": {
+        const before = this.source.value;
         this._syncFromEditor(true);
+        if (this.source.value !== before) {
+          this._cancelAssistantRequest();
+          this._closeAssistantPreview();
+        }
         if (!this._composing) this._updateSuggestion();
         break;
+      }
       case "pathChange":
         this._updateToolbarState();
         break;
@@ -451,6 +488,8 @@ export class RichText {
     const target = event.target instanceof Node ? event.target : null;
     const inSurface = Boolean(target && (target === this.surface || this.surface.contains(target)));
     const inToolbar = Boolean(target && this.toolbar.contains(target));
+    const inAssistantMenu = Boolean(target && this.assistantMenu?.contains(target));
+    const inAssistantPreview = Boolean(target && this.assistantPreview?.contains(target));
     if (inSurface && !this.editable && ["beforeinput", "cut", "paste", "drop"].includes(event.type)) {
       event.preventDefault();
       event.stopPropagation();
@@ -460,7 +499,11 @@ export class RichText {
     switch (event.type) {
       case "keydown":
         if (inSurface) this._onEditorKeydown(/** @type {KeyboardEvent} */ (event));
-        else if (inToolbar) this._onToolbarKeydown(/** @type {KeyboardEvent} */ (event));
+        else if (inAssistantMenu) this._onAssistantMenuKeydown(/** @type {KeyboardEvent} */ (event));
+        else if (inAssistantPreview && /** @type {KeyboardEvent} */ (event).key === "Escape") {
+          event.preventDefault();
+          this._dismissAssistantPreview();
+        } else if (inToolbar) this._onToolbarKeydown(/** @type {KeyboardEvent} */ (event));
         break;
       case "cut":
         if (inSurface) this._selectWholeMentions();
@@ -478,6 +521,8 @@ export class RichText {
         break;
       case "click":
         if (inToolbar) this._onToolbarClick(event);
+        else if (inAssistantMenu || inAssistantPreview) this._onAssistantClick(event);
+        else this._closeAssistantMenu();
         break;
       case "compositionstart":
         this._composing = true;
@@ -497,6 +542,7 @@ export class RichText {
         }
         if (inToolbar) this._rememberToolbarButton(target);
         if (!inSurface) this._closeSuggestions();
+        this._scheduleAssistantContextCheck();
         break;
       }
       case "focusout":
@@ -505,6 +551,7 @@ export class RichText {
           const active = this.source.ownerDocument.activeElement;
           if (active && this.shell.contains(active)) return;
           this._closeSuggestions();
+          this._closeAssistantMenu();
           this._finishFocusSession();
         });
         break;
@@ -573,6 +620,8 @@ export class RichText {
       if (Number.isInteger(index)) this._selectSuggestion(index);
     } else if (!this.shell.contains(target)) {
       this._closeSuggestions();
+      this._closeAssistantMenu();
+      this._closeAssistantPreview();
     }
   }
 
@@ -607,6 +656,7 @@ export class RichText {
     group.className = "rt-group";
     group.setAttribute("role", "group");
     for (const command of commands) {
+      if (command === "ai" && !this._assistantVisible()) continue;
       const config = BUTTONS[command];
       if (!config) continue;
       const override = this.options.buttons[command] ?? {};
@@ -621,9 +671,329 @@ export class RichText {
       if (content instanceof Node) button.append(content);
       else button.textContent = content ?? config.text;
       if (config.toggle) button.setAttribute("aria-pressed", "false");
+      if (command === "ai") {
+        button.setAttribute("aria-haspopup", "menu");
+        button.setAttribute("aria-expanded", "false");
+      }
       group.append(button);
     }
     return group.children.length ? group : null;
+  }
+
+  /** @returns {boolean} */
+  _assistantVisible() {
+    return (
+      this.options.writingAssistant !== false &&
+      this._assistantAvailability === "available" &&
+      (this.options.writingAssistant === "native" || !this._assistantExternal)
+    );
+  }
+
+  async _setupWritingAssistant() {
+    if (!this.options.writingAssistant) return;
+    try {
+      const module = await import("./writing-assistant.js");
+      if (this._disposed) return;
+      this._assistantModule = module;
+      const language = this._assistantLanguage();
+      const available = await module.hasNativeWritingAssistant(language);
+      if (this._disposed) return;
+      this._assistantAvailability = available ? "available" : "unavailable";
+      if (!available) return;
+      this._assistant = new module.NativeWritingAssistant(language);
+      this._refreshWritingAssistantContext();
+      this._scheduleAssistantContextCheck();
+      if (this._assistantVisible()) this._buildToolbar();
+    } catch {
+      if (!this._disposed) this._assistantAvailability = "unavailable";
+    }
+  }
+
+  /** @returns {string} */
+  _assistantLanguage() {
+    const doc = this.source.ownerDocument;
+    const value = this.source.closest("[lang]")?.getAttribute("lang") || doc.documentElement.lang || "en";
+    return value.split("-")[0].toLowerCase() || "en";
+  }
+
+  _refreshWritingAssistantContext() {
+    if (this.options.writingAssistant !== "auto" || !this._assistantModule) return;
+    if (!this._assistantModule.hasGrammit(this.source.ownerDocument)) return;
+    if (this._assistantExternal) return;
+    this._assistantExternal = true;
+    this._closeAssistantMenu();
+    this._closeAssistantPreview();
+    this._buildToolbar();
+  }
+
+  _scheduleAssistantContextCheck() {
+    if (this.options.writingAssistant !== "auto") return;
+    for (const delay of [0, 250]) {
+      setTimeout(() => {
+        if (!this._disposed) this._refreshWritingAssistantContext();
+      }, delay);
+    }
+  }
+
+  _ensureAssistantUi() {
+    if (this.assistantMenu && this.assistantPreview) return;
+    const doc = this.source.ownerDocument;
+
+    const menu = doc.createElement("div");
+    menu.className = "rt-assistant-menu";
+    menu.id = `rt-assistant-menu-${++uid}`;
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", "Writing assistant actions");
+    menu.hidden = true;
+    if ("showPopover" in menu) menu.setAttribute("popover", "manual");
+    for (const [action, label] of [
+      ["proofread", "Proofread"],
+      ["rewrite", "Rewrite"],
+      ["shorten", "Shorten"],
+      ["expand", "Expand"],
+      ["custom", "Custom instruction…"],
+    ]) {
+      const item = doc.createElement("button");
+      item.type = "button";
+      item.className = "rt-assistant-action";
+      item.dataset.assistantAction = action;
+      item.setAttribute("role", "menuitem");
+      item.textContent = label;
+      menu.append(item);
+    }
+
+    const preview = doc.createElement("div");
+    preview.className = "rt-assistant-preview";
+    preview.id = `rt-assistant-preview-${++uid}`;
+    preview.setAttribute("role", "dialog");
+    preview.setAttribute("aria-label", "Writing assistant suggestion");
+    preview.hidden = true;
+    if ("showPopover" in preview) preview.setAttribute("popover", "manual");
+    const meta = doc.createElement("div");
+    meta.className = "rt-assistant-meta";
+    meta.dataset.assistantMeta = "";
+    const content = doc.createElement("div");
+    content.className = "rt-assistant-content";
+    content.dataset.assistantContent = "";
+    const actions = doc.createElement("div");
+    actions.className = "rt-assistant-actions";
+    const apply = doc.createElement("button");
+    apply.type = "button";
+    apply.dataset.assistantApply = "";
+    apply.textContent = "Apply correction";
+    const dismiss = doc.createElement("button");
+    dismiss.type = "button";
+    dismiss.dataset.assistantDismiss = "";
+    dismiss.textContent = "Dismiss";
+    actions.append(apply, dismiss);
+    preview.append(meta, content, actions);
+
+    this.shell.append(menu, preview);
+    this.assistantMenu = menu;
+    this.assistantPreview = preview;
+  }
+
+  /** @returns {HTMLButtonElement | null} */
+  _assistantButton() {
+    const button = this.toolbar.querySelector('[data-command="ai"]');
+    return button instanceof HTMLButtonElement ? button : null;
+  }
+
+  _toggleAssistantMenu() {
+    if (this.assistantMenu && !this.assistantMenu.hidden) this._closeAssistantMenu();
+    else this._openAssistantMenu();
+  }
+
+  _openAssistantMenu() {
+    if (!this._assistantVisible() || this._assistantBusy || !this.editable) return;
+    this._ensureAssistantUi();
+    const menu = this.assistantMenu;
+    const button = this._assistantButton();
+    if (!menu || !button) return;
+    button.setAttribute("aria-controls", menu.id);
+    menu.hidden = false;
+    if (menu.hasAttribute("popover")) {
+      try {
+        if (!menu.matches(":popover-open")) menu.showPopover();
+      } catch {
+        // hidden=false remains the functional fallback.
+      }
+    }
+    reposition(button, menu, { placement: "bottom-end", distance: 4 });
+    this._stopAssistantMenuUpdate?.();
+    this._stopAssistantMenuUpdate = autoUpdate(button, menu, () =>
+      reposition(button, menu, { placement: "bottom-end", distance: 4 }),
+    );
+    button.setAttribute("aria-expanded", "true");
+    menu.querySelector("button")?.focus();
+  }
+
+  _closeAssistantMenu() {
+    const menu = this.assistantMenu;
+    this._assistantButton()?.setAttribute("aria-expanded", "false");
+    this._stopAssistantMenuUpdate?.();
+    this._stopAssistantMenuUpdate = null;
+    if (!menu) return;
+    if (menu.hasAttribute("popover")) {
+      try {
+        if (menu.matches(":popover-open")) menu.hidePopover();
+      } catch {
+        // hidden below is the fallback.
+      }
+    }
+    menu.hidden = true;
+  }
+
+  /** @param {KeyboardEvent} event */
+  _onAssistantMenuKeydown(event) {
+    const menu = this.assistantMenu;
+    if (!menu) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      this._closeAssistantMenu();
+      this._assistantButton()?.focus();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const items = [...menu.querySelectorAll("button")].filter((item) => item instanceof HTMLButtonElement);
+    if (!items.length) return;
+    let index = items.indexOf(/** @type {HTMLButtonElement} */ (event.target));
+    if (event.key === "Home") index = 0;
+    else if (event.key === "End") index = items.length - 1;
+    else index = (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    event.preventDefault();
+    items[index]?.focus();
+  }
+
+  /** @param {Event} event */
+  _onAssistantClick(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    const action = target.closest("[data-assistant-action]");
+    if (action instanceof HTMLElement && this.assistantMenu?.contains(action)) {
+      this._closeAssistantMenu();
+      this._runAssistantAction(action.dataset.assistantAction ?? "");
+      return;
+    }
+    if (target.closest("[data-assistant-apply]")) this._applyAssistantPreview();
+    else if (target.closest("[data-assistant-dismiss]")) this._dismissAssistantPreview();
+  }
+
+  _cancelAssistantRequest() {
+    this._assistantRequest += 1;
+    this._assistantAbort?.abort();
+    this._assistantAbort = null;
+    if (!this._assistantBusy) return;
+    this._assistantBusy = false;
+    if (!this._disposed) this._updateToolbarState();
+  }
+
+  /** @param {string} action */
+  async _runAssistantAction(action) {
+    if (!this._assistant || !this._assistantVisible() || !this.editable || this._assistantBusy) return;
+    let customInstruction;
+    if (action === "custom") {
+      customInstruction =
+        this.source.ownerDocument.defaultView?.prompt("Custom writing instruction") ?? undefined;
+      if (!customInstruction?.trim()) return;
+    }
+    const html = this.source.value;
+    if (!html.trim()) return;
+
+    const request = ++this._assistantRequest;
+    this._assistantAbort?.abort();
+    const controller = new AbortController();
+    this._assistantAbort = controller;
+    this._assistantBusy = true;
+    this._closeAssistantPreview();
+    this._updateToolbarState();
+
+    try {
+      const corrected = await this._assistant.transform(html, action, customInstruction, controller.signal);
+      if (this._disposed || controller.signal.aborted || request !== this._assistantRequest) return;
+      if (this.source.value !== html) return;
+      if (!this._assistantModule?.mentionsPreserved(html, corrected, this.source.ownerDocument)) {
+        throw new Error("The writing assistant changed a structured mention.");
+      }
+      this._assistantPending = { action, html: corrected, sourceHtml: html };
+      this._showAssistantPreview();
+    } catch (error) {
+      if (!controller.signal.aborted && !this._disposed) {
+        this.source.dispatchEvent(
+          new CustomEvent("richtext:assistanterror", { bubbles: true, detail: { action, error } }),
+        );
+      }
+    } finally {
+      if (request === this._assistantRequest) {
+        this._assistantAbort = null;
+        this._assistantBusy = false;
+        if (!this._disposed) this._updateToolbarState();
+      }
+    }
+  }
+
+  _showAssistantPreview() {
+    const pending = this._assistantPending;
+    if (!pending) return;
+    this._ensureAssistantUi();
+    const preview = this.assistantPreview;
+    const button = this._assistantButton();
+    if (!preview || !button) return;
+    const meta = preview.querySelector("[data-assistant-meta]");
+    const content = preview.querySelector("[data-assistant-content]");
+    if (meta) meta.textContent = `${pending.action} · on your device`;
+    if (content) content.replaceChildren(sanitizeToDOMFragment(pending.html, this.squire));
+    preview.hidden = false;
+    if (preview.hasAttribute("popover")) {
+      try {
+        if (!preview.matches(":popover-open")) preview.showPopover();
+      } catch {
+        // hidden=false remains the functional fallback.
+      }
+    }
+    reposition(button, preview, { placement: "bottom-end", distance: 4 });
+    this._stopAssistantPreviewUpdate?.();
+    this._stopAssistantPreviewUpdate = autoUpdate(button, preview, () =>
+      reposition(button, preview, { placement: "bottom-end", distance: 4 }),
+    );
+    const apply = preview.querySelector("[data-assistant-apply]");
+    if (apply instanceof HTMLButtonElement) apply.focus();
+  }
+
+  _closeAssistantPreview() {
+    const preview = this.assistantPreview;
+    this._assistantPending = null;
+    this._stopAssistantPreviewUpdate?.();
+    this._stopAssistantPreviewUpdate = null;
+    if (!preview) return;
+    if (preview.hasAttribute("popover")) {
+      try {
+        if (preview.matches(":popover-open")) preview.hidePopover();
+      } catch {
+        // hidden below is the fallback.
+      }
+    }
+    preview.hidden = true;
+  }
+
+  _applyAssistantPreview() {
+    const pending = this._assistantPending;
+    if (!pending || !this.editable) return;
+    if (this.source.value !== pending.sourceHtml) {
+      this._closeAssistantPreview();
+      return;
+    }
+    this._closeAssistantPreview();
+    const range = this.source.ownerDocument.createRange();
+    range.selectNodeContents(this.surface);
+    this.squire.setSelection(range);
+    this.squire.insertHTML(pending.html);
+    this.squire.focus();
+  }
+
+  _dismissAssistantPreview() {
+    this._closeAssistantPreview();
+    this.squire.focus();
   }
 
   /** @returns {HTMLButtonElement[]} */
@@ -673,7 +1043,9 @@ export class RichText {
   async _onToolbarClick(event) {
     const button = event.target instanceof Element ? event.target.closest("button[data-command]") : null;
     if (!(button instanceof HTMLButtonElement) || button.disabled || !this.editable) return;
-    await this._executeCommand(button.dataset.command ?? "");
+    const command = button.dataset.command ?? "";
+    if (command !== "ai") this._closeAssistantMenu();
+    await this._executeCommand(command);
     if (!this._disposed) this._updateToolbarState();
   }
 
@@ -705,6 +1077,9 @@ export class RichText {
       case "redo":
         editor.redo();
         break;
+      case "ai":
+        this._toggleAssistantMenu();
+        return;
       default:
         return;
     }
@@ -773,6 +1148,7 @@ export class RichText {
       if (config?.toggle) button.setAttribute("aria-pressed", String(this.squire.hasFormat(config.toggle)));
       if (command === "undo") button.disabled = !this._canUndo || !this.editable;
       else if (command === "redo") button.disabled = !this._canRedo || !this.editable;
+      else if (command === "ai") button.disabled = !this.editable || this._assistantBusy;
       else button.disabled = !this.editable;
     }
     this._syncToolbarTabStops();
@@ -784,6 +1160,9 @@ export class RichText {
     clearTimeout(this._resetTimer);
     this._resetPending = false;
     this._linkRequest += 1;
+    this._cancelAssistantRequest();
+    this._closeAssistantMenu();
+    this._closeAssistantPreview();
     this._closeSuggestions();
     this._settingEditor = true;
     try {
@@ -879,6 +1258,9 @@ export class RichText {
     if (!this.editable) {
       // Re-enabling the editor must not revive a link answer requested before it became non-editable.
       this._linkRequest += 1;
+      this._cancelAssistantRequest();
+      this._closeAssistantMenu();
+      this._closeAssistantPreview();
       this._closeSuggestions();
     }
     this._updateToolbarState();

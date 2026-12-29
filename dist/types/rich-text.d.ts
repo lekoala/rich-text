@@ -69,6 +69,10 @@ export type RichTextOptions = {
         text: string;
         richText: RichText;
     }) => string | null | Promise<string | null>;
+    /**
+     * Native on-device writing assistance.
+     */
+    writingAssistant?: false | "auto" | "native";
 };
 /**
  * Small, opinionated Squire adapter. The supplied textarea remains the form-value owner.
@@ -81,7 +85,8 @@ export declare class RichText {
      * toolbarLabel: string,
      * suggestionsLabel: string,
      * suggestions: SuggestionProvider[],
-     * requestLink: (context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>
+     * requestLink: (context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>,
+     * writingAssistant: false | "auto" | "native",
      * }} */
     options: {
         toolbar: string[];
@@ -94,6 +99,7 @@ export declare class RichText {
             text: string;
             richText: RichText;
         }) => string | null | Promise<string | null>;
+        writingAssistant: false | "auto" | "native";
     };
     _controller: AbortController;
     /** @type {AbortController | null} */
@@ -138,6 +144,30 @@ export declare class RichText {
     _activeSuggestion: number;
     /** @type {(() => void) | null} */
     _stopSuggestionAutoUpdate: (() => void) | null;
+    _assistantAvailability: string;
+    _assistantExternal: boolean;
+    /** @type {typeof import("./writing-assistant.js") | null} */
+    _assistantModule: typeof import("./writing-assistant.js") | null;
+    /** @type {import("./writing-assistant.js").NativeWritingAssistant | null} */
+    _assistant: import("./writing-assistant.js").NativeWritingAssistant | null;
+    /** @type {AbortController | null} */
+    _assistantAbort: AbortController | null;
+    _assistantRequest: number;
+    _assistantBusy: boolean;
+    /** @type {{ action: string, html: string, sourceHtml: string } | null} */
+    _assistantPending: {
+        action: string;
+        html: string;
+        sourceHtml: string;
+    } | null;
+    /** @type {(() => void) | null} */
+    _stopAssistantMenuUpdate: (() => void) | null;
+    /** @type {(() => void) | null} */
+    _stopAssistantPreviewUpdate: (() => void) | null;
+    /** @type {HTMLDivElement | null} */
+    assistantMenu: HTMLDivElement | null;
+    /** @type {HTMLDivElement | null} */
+    assistantPreview: HTMLDivElement | null;
     shell: HTMLDivElement;
     toolbar: HTMLDivElement;
     surface: HTMLDivElement;
@@ -229,6 +259,30 @@ export declare class RichText {
      * @returns {HTMLDivElement | null}
      */
     _buildToolbarGroup(commands: string[]): HTMLDivElement | null;
+    /** @returns {boolean} */
+    _assistantVisible(): boolean;
+    _setupWritingAssistant(): Promise<void>;
+    /** @returns {string} */
+    _assistantLanguage(): string;
+    _refreshWritingAssistantContext(): void;
+    _scheduleAssistantContextCheck(): void;
+    _ensureAssistantUi(): void;
+    /** @returns {HTMLButtonElement | null} */
+    _assistantButton(): HTMLButtonElement | null;
+    _toggleAssistantMenu(): void;
+    _openAssistantMenu(): void;
+    _closeAssistantMenu(): void;
+    /** @param {KeyboardEvent} event */
+    _onAssistantMenuKeydown(event: KeyboardEvent): void;
+    /** @param {Event} event */
+    _onAssistantClick(event: Event): void;
+    _cancelAssistantRequest(): void;
+    /** @param {string} action */
+    _runAssistantAction(action: string): Promise<void>;
+    _showAssistantPreview(): void;
+    _closeAssistantPreview(): void;
+    _applyAssistantPreview(): void;
+    _dismissAssistantPreview(): void;
     /** @returns {HTMLButtonElement[]} */
     _enabledToolbarButtons(): HTMLButtonElement[];
     /** @param {HTMLButtonElement | null} [preferred] */

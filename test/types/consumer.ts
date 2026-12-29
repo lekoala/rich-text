@@ -20,6 +20,7 @@ const options: RichTextOptions = {
     },
   ],
   requestLink: async ({ href }) => (isSafeHref(href) ? href : null),
+  writingAssistant: "auto",
 };
 const editor = new RichText(textarea, options);
 editor.getMentions();

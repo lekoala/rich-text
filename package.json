@@ -66,7 +66,7 @@
     "typecheck": "tsc -p jsconfig.json",
     "types": "tsc -p tsconfig.types.json",
     "test": "bun test test/unit",
-    "test:syntax": "node --check src/helpers.js && node --check src/sanitize.js && node --check src/rich-text.js && node --check src/rich-text-element.js && node --check src/index.js && node --check src/define.js",
+    "test:syntax": "node --check src/helpers.js && node --check src/sanitize.js && node --check src/rich-text.js && node --check src/rich-text-element.js && node --check src/index.js && node --check src/define.js && node --check src/writing-assistant.js",
     "test:types": "tsc -p test/types/tsconfig.json",
     "test:browser": "playwright test test/browser --project chromium",
     "test:browser:all": "playwright test test/browser",

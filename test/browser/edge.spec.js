@@ -1071,6 +1071,131 @@ test.describe("toolbar", () => {
   });
 });
 
+test.describe("writing assistant", () => {
+  test("previews and applies a native correction as one undoable edit", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({
+          prompt: async (input) => {
+            window.assistantPrompt = input;
+            return '<p>Hello <b>corrected world</b> <span data-rt-mention="person" data-id="p1" contenteditable="false">@Ann</span></p>';
+          },
+          destroy() {},
+        }),
+      };
+      mount({
+        html: '<p>Hello <b>world</b> <span data-rt-mention="person" data-id="p1" contenteditable="false">@Ann</span></p>',
+        options: { toolbar: "bold || undo redo | ai", writingAssistant: "auto" },
+      });
+    });
+
+    const assistant = page.getByRole("button", { name: "Writing assistant" });
+    await expect(assistant).toHaveCount(1);
+    await assistant.click();
+    await expect(page.locator(".rt-assistant-menu")).toBeVisible();
+    expect(await page.evaluate(() => window.assistantPrompt)).toBeUndefined();
+    await page.getByRole("menuitem", { name: "Proofread" }).click();
+
+    const preview = page.locator(".rt-assistant-preview");
+    await expect(preview).toBeVisible();
+    await expect(preview.locator(".rt-assistant-content")).toHaveText("Hello corrected world @Ann");
+    const prompt = await page.evaluate(() => window.assistantPrompt);
+    expect(prompt).toContain('data-rt-mention="person"');
+    expect(prompt).toContain("Correct spelling, grammar and punctuation");
+
+    await page.getByRole("button", { name: "Apply correction" }).click();
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>Hello <b>corrected world</b> <span data-rt-mention="person" data-id="p1" contenteditable="false">@Ann</span></p>',
+    );
+    const undo = page.getByRole("button", { name: "Undo" });
+    await expect(undo).toBeEnabled();
+    await undo.click();
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>Hello <b>world</b> <span data-rt-mention="person" data-id="p1" contenteditable="false">@Ann</span></p>',
+    );
+  });
+
+  test("rejects altered mentions and drops a stale answer after content replacement", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      let invalid = true;
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({
+          prompt: async () => {
+            if (invalid) {
+              invalid = false;
+              return "<p>corrected text without the mention</p>";
+            }
+            return new Promise((resolve) => {
+              window.resolveAssistant = () => resolve("<p>Assistant answer</p>");
+            });
+          },
+          destroy() {},
+        }),
+      };
+      mount({
+        html: '<p>Hello <span data-rt-mention="person" data-id="p1" contenteditable="false">@Ann</span></p>',
+        options: { toolbar: "bold || undo redo | ai", writingAssistant: "auto" },
+      });
+    });
+
+    const assistant = page.getByRole("button", { name: "Writing assistant" });
+    await assistant.click();
+    await page.getByRole("menuitem", { name: "Proofread" }).click();
+    await expect.poll(() => page.evaluate(() => window.events)).toContain("richtext:assistanterror");
+    await expect(page.locator(".rt-assistant-preview")).toBeHidden();
+
+    await assistant.click();
+    await page.getByRole("menuitem", { name: "Proofread" }).click();
+    await page.waitForFunction(() => rt._assistantBusy);
+    await page.evaluate(() => {
+      rt.setHTML("<p>Changed meanwhile</p>");
+      window.resolveAssistant();
+    });
+    await page.waitForFunction(() => !rt._assistantBusy);
+    await expect(page.locator(".rt-assistant-preview")).toBeHidden();
+    await expect(page.locator("#note")).toHaveValue("<p>Changed meanwhile</p>");
+  });
+
+  test("stays hidden by default, when unavailable, or when Grammit is detected in auto mode", async ({
+    page,
+  }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({ prompt: async () => "<p>x</p>", destroy() {} }),
+      };
+      mount({ options: { toolbar: "bold || ai" } });
+    });
+    expect(await page.locator('[data-command="ai"]').count()).toBe(0);
+
+    await page.evaluate(() => {
+      window.LanguageModel.availability = async () => "unavailable";
+      mount({ options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+    });
+    await page.waitForFunction(() => rt._assistantAvailability === "unavailable");
+    expect(await page.locator('[data-command="ai"]').count()).toBe(0);
+
+    await page.evaluate(() => {
+      window.LanguageModel.availability = async () => "available";
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<div class="editor-badge-toolbar"><img src="chrome-extension://pkfmoknmnkbidlniedaloiijibdpjjmm/icon.png"></div>',
+      );
+      mount({ options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+    });
+    await page.waitForFunction(() => rt._assistantAvailability === "available");
+    expect(await page.locator('[data-command="ai"]').count()).toBe(0);
+
+    await page.evaluate(() => mount({ options: { toolbar: "bold || ai", writingAssistant: "native" } }));
+    await expect(page.locator('[data-command="ai"]')).toHaveCount(1);
+  });
+});
+
 test.describe("lifecycle", () => {
   test("advanced squire access edits as the user, stays sanitized and is destroyed by dispose()", async ({
     page,

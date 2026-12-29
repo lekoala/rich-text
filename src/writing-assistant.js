@@ -1,0 +1,136 @@
+const SYSTEM_PROMPT = `You transform HTML fragments from a small rich text editor.
+Return only the transformed HTML fragment: no explanation, markdown, code fence or wrapper document.
+Preserve the existing tags, block structure, links and attributes as much as the instruction allows.
+Never remove or alter spans with data-rt-mention or their data-id attributes.
+For proofreading, edit text nodes only.`;
+
+const INSTRUCTIONS = {
+  proofread: "Correct spelling, grammar and punctuation without rewriting the text unnecessarily.",
+  rewrite: "Rewrite the text clearly while preserving its meaning and approximate length.",
+  shorten: "Shorten the text while preserving its essential meaning.",
+  expand: "Expand the text with relevant detail while preserving its meaning and tone.",
+};
+
+/** @returns {any | null} */
+function languageModel() {
+  return /** @type {any} */ (globalThis).LanguageModel ?? null;
+}
+
+/**
+ * Native writing assistance is shown only when the model is already usable: `downloadable` would otherwise
+ * turn a toolbar click into a potentially large browser download.
+ * @param {string} language
+ * @returns {Promise<boolean>}
+ */
+export async function hasNativeWritingAssistant(language) {
+  const model = languageModel();
+  if (!model) return false;
+  try {
+    const availability = await model.availability({
+      expectedInputs: [{ type: "text", languages: [language] }],
+      expectedOutputs: [{ type: "text", languages: [language] }],
+    });
+    return availability === "available";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Best-effort detection of the Grammit extension toolbar. This only avoids duplicate assistants; it is never
+ * used to drive the extension's private DOM.
+ * @param {Document | HTMLElement} root
+ * @returns {boolean}
+ */
+export function hasGrammit(root) {
+  return Boolean(
+    root.querySelector(
+      '.editor-badge-toolbar img[src^="chrome-extension://pkfmoknmnkbidlniedaloiijibdpjjmm/"]',
+    ),
+  );
+}
+
+/**
+ * Mention identity (`type + id`) is structural and must survive every transformation.
+ * @param {string} beforeHtml
+ * @param {string} afterHtml
+ * @param {Document} doc
+ * @returns {boolean}
+ */
+export function mentionsPreserved(beforeHtml, afterHtml, doc) {
+  /** @param {string} html */
+  const identity = (html) => {
+    const template = doc.createElement("template");
+    template.innerHTML = html;
+    return [...template.content.querySelectorAll("[data-rt-mention]")].map(
+      (mention) => `${mention.getAttribute("data-rt-mention")}\0${mention.getAttribute("data-id") ?? ""}`,
+    );
+  };
+  const before = identity(beforeHtml);
+  const after = identity(afterHtml);
+  return before.length === after.length && before.every((value, index) => value === after[index]);
+}
+
+/**
+ * The model is instructed to return a fragment only. Reject conversational output rather than inserting it.
+ * @param {string} output
+ * @returns {string}
+ */
+export function extractAssistantHtml(output) {
+  let value = String(output ?? "").trim();
+  const fence = value.match(/^```(?:html)?\s*\n([\s\S]*?)\n```$/i);
+  if (fence) value = fence[1].trim();
+  if (!value.startsWith("<") || !value.endsWith(">")) {
+    throw new Error("The writing assistant did not return an HTML fragment.");
+  }
+  return value;
+}
+
+export class NativeWritingAssistant {
+  /** @param {string} language */
+  constructor(language) {
+    this.language = language;
+    /** @type {Promise<any> | null} */
+    this._sessionPromise = null;
+  }
+
+  /** @returns {Promise<any>} */
+  _session() {
+    if (this._sessionPromise) return this._sessionPromise;
+    const model = languageModel();
+    if (!model) throw new Error("The native language model is unavailable.");
+    const promise = model.create({
+      expectedInputs: [{ type: "text", languages: [this.language] }],
+      expectedOutputs: [{ type: "text", languages: [this.language] }],
+      initialPrompts: [{ role: "system", content: SYSTEM_PROMPT }],
+    });
+    this._sessionPromise = promise;
+    promise.catch(() => {
+      if (this._sessionPromise === promise) this._sessionPromise = null;
+    });
+    return promise;
+  }
+
+  /**
+   * @param {string} html
+   * @param {string} action
+   * @param {string} [customInstruction]
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<string>}
+   */
+  async transform(html, action, customInstruction, signal) {
+    const instruction =
+      action === "custom"
+        ? String(customInstruction ?? "").trim()
+        : INSTRUCTIONS[/** @type {keyof typeof INSTRUCTIONS} */ (action)];
+    if (!instruction) throw new Error("The writing assistant instruction is empty.");
+    const session = await this._session();
+    const output = await session.prompt(`Instruction: ${instruction}\n\nHTML fragment:\n${html}`, { signal });
+    return extractAssistantHtml(output);
+  }
+
+  destroy() {
+    this._sessionPromise?.then((session) => session.destroy?.()).catch(() => {});
+    this._sessionPromise = null;
+  }
+}
