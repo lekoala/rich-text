@@ -1117,6 +1117,29 @@ test.describe("writing assistant", () => {
     );
   });
 
+  test("replaces container blocks instead of nesting the correction inside them", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({ prompt: async () => "<p>Corrected outside quote</p>", destroy() {} }),
+      };
+      mount({
+        html: "<blockquote><p>Quoted draft</p></blockquote>",
+        options: { toolbar: "bold || undo redo | ai", writingAssistant: "auto" },
+      });
+    });
+
+    await page.getByRole("button", { name: "Writing assistant" }).click();
+    await page.getByRole("menuitem", { name: "Proofread" }).click();
+    await page.getByRole("button", { name: "Apply correction" }).click();
+    await expect(page.locator("#note")).toHaveValue("<p>Corrected outside quote</p>");
+    const undo = page.getByRole("button", { name: "Undo" });
+    await expect(undo).toBeEnabled();
+    await undo.click();
+    await expect(page.locator("#note")).toHaveValue("<blockquote><p>Quoted draft</p></blockquote>");
+  });
+
   test("rejects altered mentions and drops a stale answer after content replacement", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {

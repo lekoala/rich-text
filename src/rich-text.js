@@ -985,6 +985,12 @@ export class RichText {
     }
     this._closeAssistantPreview();
     const range = this.source.ownerDocument.createRange();
+    // Replacing the whole document must not insert the correction inside an old container block. Lift
+    // quotes first, then reselect the root contents; both operations happen before the mutation observer
+    // runs, so Squire keeps them in one undoable edit.
+    range.selectNodeContents(this.surface);
+    this.squire.setSelection(range);
+    if (this.surface.querySelector("blockquote")) this.squire.removeQuote();
     range.selectNodeContents(this.surface);
     this.squire.setSelection(range);
     this.squire.insertHTML(pending.html);
