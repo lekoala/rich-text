@@ -1013,6 +1013,23 @@ test.describe("toolbar", () => {
     }
   });
 
+  test("a too narrow inline-end group keeps its leading buttons visible", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => mount({ options: { toolbar: "bold || undo redo" } }));
+
+    const metrics = await page.evaluate(() => {
+      rt.shell.style.inlineSize = "4rem";
+      const toolbar = rt.toolbar.getBoundingClientRect();
+      const style = getComputedStyle(rt.toolbar);
+      const undo = rt.toolbar.querySelector('[data-command="undo"]').getBoundingClientRect();
+      return {
+        contentLeft: toolbar.left + Number.parseFloat(style.paddingLeft),
+        undoLeft: undo.left,
+      };
+    });
+    expect(metrics.undoLeft).toBeGreaterThanOrEqual(metrics.contentLeft - 1);
+  });
+
   test("arrow keys move a single tab stop across groups", async ({ page }) => {
     await open(page);
     await page.evaluate(() => mount({ html: "<p>x</p>" }));
