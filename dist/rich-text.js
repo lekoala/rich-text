@@ -2471,7 +2471,7 @@
   function normalizeToolbar(value) {
     if (value == null)
       return [...DEFAULT_TOOLBAR];
-    const entries = Array.isArray(value) ? value : String(value).split(/(\|\||\||[\s,]+)/).filter((entry) => entry && !/^[\s,]+$/.test(entry));
+    const entries = Array.isArray(value) ? value : String(value).match(/\|\||\||[^\s,|]+/g) ?? [];
     if (entries.length === 1 && entries[0] === "none")
       return [];
     const result = [];
@@ -5610,49 +5610,52 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       const doc = this.source.ownerDocument;
       this.toolbar.replaceChildren();
       const sections = toolbarSections(this.options.toolbar);
-      let endSection = null;
-      for (const end of [false, true]) {
-        for (const commands of end ? sections.end : sections.start) {
-          const group = doc.createElement("div");
-          group.className = "rt-group";
-          group.setAttribute("role", "group");
-          for (const command of commands) {
-            const config = BUTTONS[command];
-            if (!config)
-              continue;
-            const override = this.options.buttons[command] ?? {};
-            const label = override.label ?? config.label;
-            const button = doc.createElement("button");
-            button.type = "button";
-            button.className = "rt-button";
-            button.dataset.command = command;
-            button.setAttribute("aria-label", label);
-            button.title = label;
-            const content = typeof override.content === "function" ? override.content() : override.content;
-            if (content instanceof Node)
-              button.append(content);
-            else
-              button.textContent = content ?? config.text;
-            if (config.toggle)
-              button.setAttribute("aria-pressed", "false");
-            group.append(button);
-          }
-          if (!group.children.length)
-            continue;
-          if (end) {
-            if (!endSection) {
-              endSection = doc.createElement("div");
-              endSection.className = "rt-end";
-              this.toolbar.append(endSection);
-            }
+      for (const commands of sections.start) {
+        const group = this._buildToolbarGroup(commands);
+        if (group)
+          this.toolbar.append(group);
+      }
+      if (sections.end.length) {
+        const endSection = doc.createElement("div");
+        endSection.className = "rt-end";
+        for (const commands of sections.end) {
+          const group = this._buildToolbarGroup(commands);
+          if (group)
             endSection.append(group);
-          } else {
-            this.toolbar.append(group);
-          }
         }
+        if (endSection.children.length)
+          this.toolbar.append(endSection);
       }
       this.toolbar.hidden = !this.toolbar.children.length;
       this._syncToolbarTabStops();
+    }
+    _buildToolbarGroup(commands) {
+      const doc = this.source.ownerDocument;
+      const group = doc.createElement("div");
+      group.className = "rt-group";
+      group.setAttribute("role", "group");
+      for (const command of commands) {
+        const config = BUTTONS[command];
+        if (!config)
+          continue;
+        const override = this.options.buttons[command] ?? {};
+        const label = override.label ?? config.label;
+        const button = doc.createElement("button");
+        button.type = "button";
+        button.className = "rt-button";
+        button.dataset.command = command;
+        button.setAttribute("aria-label", label);
+        button.title = label;
+        const content = typeof override.content === "function" ? override.content() : override.content;
+        if (content instanceof Node)
+          button.append(content);
+        else
+          button.textContent = content ?? config.text;
+        if (config.toggle)
+          button.setAttribute("aria-pressed", "false");
+        group.append(button);
+      }
+      return group.children.length ? group : null;
     }
     _enabledToolbarButtons() {
       return [...this.toolbar.querySelectorAll("button:not(:disabled)")].filter((button) => button instanceof HTMLButtonElement);

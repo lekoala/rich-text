@@ -989,6 +989,35 @@ test.describe("toolbar", () => {
     expect(Math.abs(wrapped.endRight - wrapped.contentRight)).toBeLessThanOrEqual(1);
   });
 
+  test("inline-end alignment follows the rtl direction", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => mount({ options: { toolbar: "bold italic | link || undo redo" } }));
+
+    const metrics = await page.evaluate(() => {
+      rt.shell.dir = "rtl";
+      const toolbar = rt.toolbar.getBoundingClientRect();
+      const style = getComputedStyle(rt.toolbar);
+      const end = rt.toolbar.querySelector(".rt-end").getBoundingClientRect();
+      return {
+        contentLeft: toolbar.left + Number.parseFloat(style.paddingLeft),
+        endLeft: end.left,
+      };
+    });
+    expect(Math.abs(metrics.endLeft - metrics.contentLeft)).toBeLessThanOrEqual(1);
+  });
+
+  test("keyboard navigation crosses the inline-end boundary in both directions", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => mount({ options: { toolbar: "bold italic || link blockquote" } }));
+    await page.getByRole("button", { name: "Bold" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("button", { name: "Italic" })).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("button", { name: "Link" })).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.getByRole("button", { name: "Italic" })).toBeFocused();
+  });
+
   test("wrapped inline-end groups align each row to the end", async ({ page }) => {
     await open(page);
     await page.evaluate(() => mount({ options: { toolbar: "bold || undo redo | link blockquote" } }));

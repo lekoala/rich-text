@@ -580,45 +580,50 @@ export class RichText {
     const doc = this.source.ownerDocument;
     this.toolbar.replaceChildren();
     const sections = toolbarSections(this.options.toolbar);
-    /** @type {HTMLDivElement | null} */
-    let endSection = null;
-    for (const end of [false, true]) {
-      for (const commands of end ? sections.end : sections.start) {
-        const group = doc.createElement("div");
-        group.className = "rt-group";
-        group.setAttribute("role", "group");
-        for (const command of commands) {
-          const config = BUTTONS[command];
-          if (!config) continue;
-          const override = this.options.buttons[command] ?? {};
-          const label = override.label ?? config.label;
-          const button = doc.createElement("button");
-          button.type = "button";
-          button.className = "rt-button";
-          button.dataset.command = command;
-          button.setAttribute("aria-label", label);
-          button.title = label;
-          const content = typeof override.content === "function" ? override.content() : override.content;
-          if (content instanceof Node) button.append(content);
-          else button.textContent = content ?? config.text;
-          if (config.toggle) button.setAttribute("aria-pressed", "false");
-          group.append(button);
-        }
-        if (!group.children.length) continue;
-        if (end) {
-          if (!endSection) {
-            endSection = doc.createElement("div");
-            endSection.className = "rt-end";
-            this.toolbar.append(endSection);
-          }
-          endSection.append(group);
-        } else {
-          this.toolbar.append(group);
-        }
+    for (const commands of sections.start) {
+      const group = this._buildToolbarGroup(commands);
+      if (group) this.toolbar.append(group);
+    }
+    if (sections.end.length) {
+      const endSection = doc.createElement("div");
+      endSection.className = "rt-end";
+      for (const commands of sections.end) {
+        const group = this._buildToolbarGroup(commands);
+        if (group) endSection.append(group);
       }
+      if (endSection.children.length) this.toolbar.append(endSection);
     }
     this.toolbar.hidden = !this.toolbar.children.length;
     this._syncToolbarTabStops();
+  }
+
+  /**
+   * @param {string[]} commands
+   * @returns {HTMLDivElement | null}
+   */
+  _buildToolbarGroup(commands) {
+    const doc = this.source.ownerDocument;
+    const group = doc.createElement("div");
+    group.className = "rt-group";
+    group.setAttribute("role", "group");
+    for (const command of commands) {
+      const config = BUTTONS[command];
+      if (!config) continue;
+      const override = this.options.buttons[command] ?? {};
+      const label = override.label ?? config.label;
+      const button = doc.createElement("button");
+      button.type = "button";
+      button.className = "rt-button";
+      button.dataset.command = command;
+      button.setAttribute("aria-label", label);
+      button.title = label;
+      const content = typeof override.content === "function" ? override.content() : override.content;
+      if (content instanceof Node) button.append(content);
+      else button.textContent = content ?? config.text;
+      if (config.toggle) button.setAttribute("aria-pressed", "false");
+      group.append(button);
+    }
+    return group.children.length ? group : null;
   }
 
   /** @returns {HTMLButtonElement[]} */

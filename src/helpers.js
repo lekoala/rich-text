@@ -37,11 +37,7 @@ const TOOLBAR_COMMANDS = new Set(
  */
 export function normalizeToolbar(value) {
   if (value == null) return [...DEFAULT_TOOLBAR];
-  const entries = Array.isArray(value)
-    ? value
-    : String(value)
-        .split(/(\|\||\||[\s,]+)/)
-        .filter((entry) => entry && !/^[\s,]+$/.test(entry));
+  const entries = Array.isArray(value) ? value : (String(value).match(/\|\||\||[^\s,|]+/g) ?? []);
   if (entries.length === 1 && entries[0] === "none") return [];
 
   /** @type {string[]} */
