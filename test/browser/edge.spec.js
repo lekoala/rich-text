@@ -950,7 +950,7 @@ test.describe("toolbar", () => {
     await open(page);
     await page.evaluate(() => mount({ options: { toolbar: "bold italic | link || undo redo" } }));
     await expect(page.locator(".rt-group")).toHaveCount(3);
-    await expect(page.locator(".rt-group-end")).toHaveCount(1);
+    await expect(page.locator(".rt-end")).toHaveCount(1);
 
     const metrics = await page.evaluate(() => {
       const toolbar = rt.toolbar.getBoundingClientRect();
@@ -958,7 +958,7 @@ test.describe("toolbar", () => {
         group.getBoundingClientRect(),
       );
       const style = getComputedStyle(rt.toolbar);
-      const endStyle = getComputedStyle(rt.toolbar.querySelector(".rt-group-end"));
+      const endStyle = getComputedStyle(rt.toolbar.querySelector(".rt-end"));
       return {
         contentRight: toolbar.right - Number.parseFloat(style.paddingRight),
         startEnd: groups[1].right,
@@ -987,6 +987,30 @@ test.describe("toolbar", () => {
     });
     expect(wrapped.endTop).toBeGreaterThan(wrapped.firstTop);
     expect(Math.abs(wrapped.endRight - wrapped.contentRight)).toBeLessThanOrEqual(1);
+  });
+
+  test("wrapped inline-end groups align each row to the end", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => mount({ options: { toolbar: "bold || undo redo | link blockquote" } }));
+    await expect(page.locator(".rt-end .rt-group")).toHaveCount(2);
+
+    const metrics = await page.evaluate(() => {
+      rt.shell.style.inlineSize = "9rem";
+      const toolbar = rt.toolbar.getBoundingClientRect();
+      const style = getComputedStyle(rt.toolbar);
+      const groups = [...rt.toolbar.querySelectorAll(".rt-end .rt-group")].map((group) =>
+        group.getBoundingClientRect(),
+      );
+      return {
+        contentRight: toolbar.right - Number.parseFloat(style.paddingRight),
+        rights: groups.map((rect) => rect.right),
+        tops: groups.map((rect) => rect.top),
+      };
+    });
+    expect(metrics.tops[1]).toBeGreaterThan(metrics.tops[0]);
+    for (const right of metrics.rights) {
+      expect(Math.abs(right - metrics.contentRight)).toBeLessThanOrEqual(1);
+    }
   });
 
   test("arrow keys move a single tab stop across groups", async ({ page }) => {

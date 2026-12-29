@@ -580,12 +580,12 @@ export class RichText {
     const doc = this.source.ownerDocument;
     this.toolbar.replaceChildren();
     const sections = toolbarSections(this.options.toolbar);
-    let firstEndGroup = true;
+    /** @type {HTMLDivElement | null} */
+    let endSection = null;
     for (const end of [false, true]) {
       for (const commands of end ? sections.end : sections.start) {
         const group = doc.createElement("div");
-        group.className = end && firstEndGroup ? "rt-group rt-group-end" : "rt-group";
-        if (end) firstEndGroup = false;
+        group.className = "rt-group";
         group.setAttribute("role", "group");
         for (const command of commands) {
           const config = BUTTONS[command];
@@ -604,7 +604,17 @@ export class RichText {
           if (config.toggle) button.setAttribute("aria-pressed", "false");
           group.append(button);
         }
-        if (group.children.length) this.toolbar.append(group);
+        if (!group.children.length) continue;
+        if (end) {
+          if (!endSection) {
+            endSection = doc.createElement("div");
+            endSection.className = "rt-end";
+            this.toolbar.append(endSection);
+          }
+          endSection.append(group);
+        } else {
+          this.toolbar.append(group);
+        }
       }
     }
     this.toolbar.hidden = !this.toolbar.children.length;

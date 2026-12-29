@@ -72,13 +72,20 @@ rich-text {
   gap: 0.125rem;
 }
 
-/* `||` in the toolbar declaration sends the following groups to the inline end. */
-.rt-group-end {
+/* `||` in the toolbar declaration sends the following groups to the inline end. The wrapper keeps
+   end groups together on wide toolbars and aligns each wrapped row when space is scarce. */
+.rt-end {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.25rem 0.5rem;
+  min-inline-size: 0;
   margin-inline-start: auto;
 }
 
 /* The separator closes a group, so a group that wraps starts its line with buttons, not a divider. */
-.rt-group:has(+ .rt-group) {
+.rt-group:has(+ .rt-group),
+.rt-group:has(+ .rt-end) {
   padding-inline-end: 0.5rem;
   border-inline-end: 1px solid var(--rt-divider);
 }
