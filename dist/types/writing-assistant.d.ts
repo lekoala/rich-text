@@ -21,6 +21,13 @@ export declare function hasGrammit(root: Document | HTMLElement): boolean;
  */
 export declare function mentionsPreserved(beforeHtml: string, afterHtml: string, doc: Document): boolean;
 /**
+ * The vocabulary is text-first: a correction without meaningful text is not a valid transformation of a non-empty draft.
+ * @param {string} html
+ * @param {Document} doc
+ * @returns {boolean}
+ */
+export declare function hasAssistantContent(html: string, doc: Document): boolean;
+/**
  * The model is instructed to return a fragment only. Reject conversational output rather than inserting it.
  * @param {string} output
  * @returns {string}

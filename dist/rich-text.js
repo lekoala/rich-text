@@ -26,6 +26,7 @@
   __export(exports_writing_assistant, {
     NativeWritingAssistant: () => NativeWritingAssistant,
     extractAssistantHtml: () => extractAssistantHtml,
+    hasAssistantContent: () => hasAssistantContent,
     hasGrammit: () => hasGrammit,
     hasNativeWritingAssistant: () => hasNativeWritingAssistant,
     mentionsPreserved: () => mentionsPreserved
@@ -54,11 +55,16 @@
     const identity = (html) => {
       const template = doc.createElement("template");
       template.innerHTML = html;
-      return [...template.content.querySelectorAll("[data-rt-mention]")].map((mention) => `${mention.getAttribute("data-rt-mention")}\x00${mention.getAttribute("data-id") ?? ""}`);
+      return [...template.content.querySelectorAll("[data-rt-mention]")].map((mention) => `${mention.getAttribute("data-rt-mention")}\x00${mention.getAttribute("data-id") ?? ""}\x00${mention.textContent?.trim() ?? ""}`);
     };
     const before = identity(beforeHtml);
     const after = identity(afterHtml);
     return before.length === after.length && before.every((value, index) => value === after[index]);
+  }
+  function hasAssistantContent(html, doc) {
+    const template = doc.createElement("template");
+    template.innerHTML = html;
+    return Boolean(template.content.textContent?.trim());
   }
   function extractAssistantHtml(output) {
     let value = String(output ?? "").trim();
@@ -5796,7 +5802,10 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           this.toolbar.append(endSection);
       }
       this.toolbar.hidden = !this.toolbar.children.length;
-      this._syncToolbarTabStops();
+      if (this.squire)
+        this._updateToolbarState();
+      else
+        this._syncToolbarTabStops();
     }
     _buildToolbarGroup(commands) {
       const doc = this.source.ownerDocument;
@@ -6066,7 +6075,11 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           return;
         if (this.source.value !== html)
           return;
-        if (!this._assistantModule?.mentionsPreserved(html, corrected, this.source.ownerDocument)) {
+        const doc = this.source.ownerDocument;
+        if (!this._assistantModule?.hasAssistantContent(corrected, doc)) {
+          throw new Error("The writing assistant returned an empty correction.");
+        }
+        if (!this._assistantModule.mentionsPreserved(html, corrected, doc)) {
           throw new Error("The writing assistant changed a structured mention.");
         }
         this._assistantPending = { action, html: corrected, sourceHtml: html };
@@ -6138,6 +6151,10 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       }
       this._closeAssistantPreview();
       const range = this.source.ownerDocument.createRange();
+      range.selectNodeContents(this.surface);
+      this.squire.setSelection(range);
+      if (this.surface.querySelector("blockquote"))
+        this.squire.removeQuote();
       range.selectNodeContents(this.surface);
       this.squire.setSelection(range);
       this.squire.insertHTML(pending.html);
