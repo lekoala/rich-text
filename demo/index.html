@@ -106,8 +106,9 @@
       <div>
         <h2>Toolbar configuration</h2>
         <p class="muted">
-          <code>toolbar</code> takes commands in order; <code>|</code> starts a group. The <code>buttons</code> and
-          <code>toolbarLabel</code> options localise labels or swap the glyphs for icons (Nodes, never HTML strings).
+          <code>toolbar</code> takes commands in order; <code>|</code> starts a group and <code>||</code> pushes
+          the following groups to the inline end. The <code>buttons</code> and <code>toolbarLabel</code> options
+          localise labels or swap the glyphs for icons (Nodes, never HTML strings).
         </p>
       </div>
       <div class="grid">
@@ -121,6 +122,12 @@
           <label for="bare">No toolbar</label>
           <rich-text toolbar="none">
             <textarea id="bare" name="bare" rows="3"><p>Keyboard shortcuts still work (Ctrl+B, Ctrl+I).</p></textarea>
+          </rich-text>
+        </div>
+        <div class="field">
+          <label for="end-aligned">End-aligned toolbar</label>
+          <rich-text toolbar="bold italic | link || undo redo">
+            <textarea id="end-aligned" name="end-aligned" rows="3"><p>Undo and redo stay at the inline end.</p></textarea>
           </rich-text>
         </div>
         <div class="field">

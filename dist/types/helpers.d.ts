@@ -1,5 +1,7 @@
 /** `|` separates toolbar groups. */
 export declare const TOOLBAR_SEPARATOR = "|";
+/** `||` moves the following toolbar groups to the inline end. */
+export declare const TOOLBAR_END_SEPARATOR = "||";
 export declare const DEFAULT_TOOLBAR: string[];
 export type SuggestionMatch = {
     trigger: string;
@@ -13,14 +15,23 @@ export type SuggestionMatch = {
  * @property {number} start
  */
 /**
- * Normalize a toolbar declaration while rejecting unknown commands. `|` starts a new group; empty groups
- * and leading/trailing separators are dropped.
+ * Normalize a toolbar declaration while rejecting unknown commands. `|` starts a new group and `||` moves
+ * the following groups to the inline end; empty groups and redundant separators are dropped.
  * @param {string[] | string | null | undefined} value
  * @returns {string[]}
  */
 export declare function normalizeToolbar(value: string[] | string | null | undefined): string[];
 /**
- * Split a normalized toolbar into its groups.
+ * Split a normalized toolbar into its inline-start and inline-end groups.
+ * @param {string[]} toolbar
+ * @returns {{ start: string[][], end: string[][] }}
+ */
+export declare function toolbarSections(toolbar: string[]): {
+    start: string[][];
+    end: string[][];
+};
+/**
+ * Split a normalized toolbar into its groups, in display order.
  * @param {string[]} toolbar
  * @returns {string[][]}
  */

@@ -946,6 +946,49 @@ test.describe("toolbar", () => {
     expect(groups.map((group) => group.end)).toEqual(["solid", "solid", "none"]);
   });
 
+  test("an inline-end separator pushes following groups to the end", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => mount({ options: { toolbar: "bold italic | link || undo redo" } }));
+    await expect(page.locator(".rt-group")).toHaveCount(3);
+    await expect(page.locator(".rt-group-end")).toHaveCount(1);
+
+    const metrics = await page.evaluate(() => {
+      const toolbar = rt.toolbar.getBoundingClientRect();
+      const groups = [...rt.toolbar.querySelectorAll(".rt-group")].map((group) =>
+        group.getBoundingClientRect(),
+      );
+      const style = getComputedStyle(rt.toolbar);
+      const endStyle = getComputedStyle(rt.toolbar.querySelector(".rt-group-end"));
+      return {
+        contentRight: toolbar.right - Number.parseFloat(style.paddingRight),
+        startEnd: groups[1].right,
+        endStart: groups[2].left,
+        endRight: groups[2].right,
+        endMargin: Number.parseFloat(endStyle.marginInlineStart),
+      };
+    });
+    expect(metrics.endMargin).toBeGreaterThan(100);
+    expect(metrics.endStart - metrics.startEnd).toBeGreaterThan(100);
+    expect(Math.abs(metrics.endRight - metrics.contentRight)).toBeLessThanOrEqual(1);
+
+    const wrapped = await page.evaluate(() => {
+      rt.shell.style.inlineSize = "8rem";
+      const toolbar = rt.toolbar.getBoundingClientRect();
+      const groups = [...rt.toolbar.querySelectorAll(".rt-group")].map((group) =>
+        group.getBoundingClientRect(),
+      );
+      const style = getComputedStyle(rt.toolbar);
+      return {
+        contentRight: toolbar.right - Number.parseFloat(style.paddingRight),
+        firstTop: groups[0].top,
+        endRight: groups[2].right,
+        endTop: groups[2].top,
+      };
+    });
+    expect(wrapped.endTop).toBeGreaterThan(wrapped.firstTop);
+    expect(Math.abs(wrapped.endRight - wrapped.contentRight)).toBeLessThanOrEqual(1);
+  });
+
   test("arrow keys move a single tab stop across groups", async ({ page }) => {
     await open(page);
     await page.evaluate(() => mount({ html: "<p>x</p>" }));

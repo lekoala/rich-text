@@ -2453,6 +2453,7 @@
 
   // src/helpers.js
   var TOOLBAR_SEPARATOR = "|";
+  var TOOLBAR_END_SEPARATOR = "||";
   var DEFAULT_TOOLBAR = [
     "bold",
     "italic",
@@ -2466,37 +2467,56 @@
     "undo",
     "redo"
   ];
-  var TOOLBAR_COMMANDS = new Set(DEFAULT_TOOLBAR.filter((entry) => entry !== TOOLBAR_SEPARATOR));
+  var TOOLBAR_COMMANDS = new Set(DEFAULT_TOOLBAR.filter((entry) => entry !== TOOLBAR_SEPARATOR && entry !== TOOLBAR_END_SEPARATOR));
   function normalizeToolbar(value) {
     if (value == null)
       return [...DEFAULT_TOOLBAR];
-    const entries = Array.isArray(value) ? value : String(value).replaceAll("|", " | ").split(/[\s,]+/);
+    const entries = Array.isArray(value) ? value : String(value).split(/(\|\||\||[\s,]+)/).filter((entry) => entry && !/^[\s,]+$/.test(entry));
     if (entries.length === 1 && entries[0] === "none")
       return [];
     const result = [];
+    let hasEndSeparator = false;
     for (const entry of entries) {
-      if (entry === TOOLBAR_SEPARATOR) {
-        if (result.length && result.at(-1) !== TOOLBAR_SEPARATOR)
+      if (entry === TOOLBAR_END_SEPARATOR) {
+        while (result.at(-1) === TOOLBAR_SEPARATOR)
+          result.pop();
+        if (!hasEndSeparator) {
           result.push(entry);
+          hasEndSeparator = true;
+        }
+        continue;
+      }
+      if (entry === TOOLBAR_SEPARATOR) {
+        if (result.length && result.at(-1) !== TOOLBAR_SEPARATOR && result.at(-1) !== TOOLBAR_END_SEPARATOR) {
+          result.push(entry);
+        }
         continue;
       }
       if (!entry || !TOOLBAR_COMMANDS.has(entry) || result.includes(entry))
         continue;
       result.push(entry);
     }
-    if (result.at(-1) === TOOLBAR_SEPARATOR)
+    while (result.at(-1) === TOOLBAR_SEPARATOR || result.at(-1) === TOOLBAR_END_SEPARATOR)
       result.pop();
     return result;
   }
-  function toolbarGroups(toolbar) {
-    const groups = [[]];
+  function toolbarSections(toolbar) {
+    const start = [[]];
+    const end = [[]];
+    let section = start;
     for (const entry of toolbar) {
-      if (entry === TOOLBAR_SEPARATOR)
-        groups.push([]);
-      else
-        groups.at(-1)?.push(entry);
+      if (entry === TOOLBAR_END_SEPARATOR) {
+        section = end;
+      } else if (entry === TOOLBAR_SEPARATOR) {
+        section.push([]);
+      } else {
+        section.at(-1)?.push(entry);
+      }
     }
-    return groups.filter((group) => group.length);
+    return {
+      start: start.filter((group) => group.length),
+      end: end.filter((group) => group.length)
+    };
   }
   function matchSuggestionText(textBeforeCaret, triggers) {
     let best = null;
@@ -5589,33 +5609,39 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     _buildToolbar() {
       const doc = this.source.ownerDocument;
       this.toolbar.replaceChildren();
-      for (const commands of toolbarGroups(this.options.toolbar)) {
-        const group = doc.createElement("div");
-        group.className = "rt-group";
-        group.setAttribute("role", "group");
-        for (const command of commands) {
-          const config = BUTTONS[command];
-          if (!config)
-            continue;
-          const override = this.options.buttons[command] ?? {};
-          const label = override.label ?? config.label;
-          const button = doc.createElement("button");
-          button.type = "button";
-          button.className = "rt-button";
-          button.dataset.command = command;
-          button.setAttribute("aria-label", label);
-          button.title = label;
-          const content = typeof override.content === "function" ? override.content() : override.content;
-          if (content instanceof Node)
-            button.append(content);
-          else
-            button.textContent = content ?? config.text;
-          if (config.toggle)
-            button.setAttribute("aria-pressed", "false");
-          group.append(button);
+      const sections = toolbarSections(this.options.toolbar);
+      let firstEndGroup = true;
+      for (const end of [false, true]) {
+        for (const commands of end ? sections.end : sections.start) {
+          const group = doc.createElement("div");
+          group.className = end && firstEndGroup ? "rt-group rt-group-end" : "rt-group";
+          if (end)
+            firstEndGroup = false;
+          group.setAttribute("role", "group");
+          for (const command of commands) {
+            const config = BUTTONS[command];
+            if (!config)
+              continue;
+            const override = this.options.buttons[command] ?? {};
+            const label = override.label ?? config.label;
+            const button = doc.createElement("button");
+            button.type = "button";
+            button.className = "rt-button";
+            button.dataset.command = command;
+            button.setAttribute("aria-label", label);
+            button.title = label;
+            const content = typeof override.content === "function" ? override.content() : override.content;
+            if (content instanceof Node)
+              button.append(content);
+            else
+              button.textContent = content ?? config.text;
+            if (config.toggle)
+              button.setAttribute("aria-pressed", "false");
+            group.append(button);
+          }
+          if (group.children.length)
+            this.toolbar.append(group);
         }
-        if (group.children.length)
-          this.toolbar.append(group);
       }
       this.toolbar.hidden = !this.toolbar.children.length;
       this._syncToolbarTabStops();

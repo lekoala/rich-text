@@ -1,4 +1,4 @@
-export { DEFAULT_TOOLBAR, isSafeHref, TOOLBAR_SEPARATOR } from "./helpers.js";
+export { DEFAULT_TOOLBAR, isSafeHref, TOOLBAR_END_SEPARATOR, TOOLBAR_SEPARATOR } from "./helpers.js";
 export { RichText } from "./rich-text.js";
 export { defineRichText, RichTextElement } from "./rich-text-element.js";
 

@@ -47,7 +47,8 @@ export type ToolbarButtonOverride = {
 };
 export type RichTextOptions = {
     /**
-     * Commands in order; `|` separates groups.
+     * Commands in order; `|` separates groups and `||` moves
+     * the following groups to the inline end.
      */
     toolbar?: string[] | string;
     /**

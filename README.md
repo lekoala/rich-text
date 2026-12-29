@@ -56,10 +56,11 @@ The default toolbar is intentionally small:
 bold italic | bullet-list ordered-list | link blockquote | undo redo
 ```
 
-Use `toolbar="none"` or provide a list:
+Use `toolbar="none"` or provide a list. `|` starts a group; `||` moves the following groups to the
+inline end (right in left-to-right interfaces):
 
 ```html
-<rich-text toolbar="bold italic bullet-list ordered-list undo redo">
+<rich-text toolbar="bold italic | bullet-list ordered-list || undo redo">
   <textarea name="note"></textarea>
 </rich-text>
 ```
@@ -207,10 +208,12 @@ was asked for, and dropped if, meanwhile, the editor became readonly/disabled, i
 
 ## Toolbar
 
-`toolbar` lists commands in order; `|` starts a group (`role="group"`, rendered as `.rt-group`):
+`toolbar` lists commands in order; `|` starts a group (`role="group"`, rendered as `.rt-group`). `||`
+starts the inline-end section: the groups after it are pushed to the end of the toolbar, while keeping their
+own group order and keyboard order:
 
 ```html
-<rich-text toolbar="bold italic | bullet-list ordered-list | link">…</rich-text>
+<rich-text toolbar="bold italic | bullet-list ordered-list || undo redo">…</rich-text>
 ```
 
 Labels and visible content are per-command overrides. A string `content` is rendered as text; a function returns
@@ -300,7 +303,7 @@ declaratively and exposes the instance as `element.richText` (or `await element.
 
 | Option             | Default           | Description                                                                                                                 |
 | ------------------ | ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `toolbar`          | `DEFAULT_TOOLBAR` | Commands in order, `\|` separates groups, `"none"` hides the toolbar.                                                       |
+| `toolbar`          | `DEFAULT_TOOLBAR` | Commands in order, `\|` separates groups, `\|\|` aligns following groups to the inline end, `"none"` hides the toolbar.     |
 | `buttons`          | `{}`              | Per-command `{ label, content }` overrides.                                                                                 |
 | `toolbarLabel`     | `"Formatting"`    | Accessible name of the toolbar.                                                                                             |
 | `suggestionsLabel` | `"Suggestions"`   | Accessible name of the suggestion popup.                                                                                    |
