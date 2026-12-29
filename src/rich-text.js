@@ -643,7 +643,8 @@ export class RichText {
       if (endSection.children.length) this.toolbar.append(endSection);
     }
     this.toolbar.hidden = !this.toolbar.children.length;
-    this._syncToolbarTabStops();
+    if (this.squire) this._updateToolbarState();
+    else this._syncToolbarTabStops();
   }
 
   /**

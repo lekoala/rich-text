@@ -1224,8 +1224,26 @@ test.describe("writing assistant", () => {
     await page.waitForFunction(() => rt._assistantAvailability === "available");
     expect(await page.locator('[data-command="ai"]').count()).toBe(0);
 
-    await page.evaluate(() => mount({ options: { toolbar: "bold || ai", writingAssistant: "native" } }));
+    await page.evaluate(() =>
+      mount({ options: { toolbar: "bold || undo redo | ai", writingAssistant: "native" } }),
+    );
     await expect(page.locator('[data-command="ai"]')).toHaveCount(1);
+    await page.evaluate(() => {
+      rt._canUndo = false;
+      rt._canRedo = false;
+      rt._buildToolbar();
+    });
+    await expect(page.locator('[data-command="undo"]')).toBeDisabled();
+    await expect(page.locator('[data-command="redo"]')).toBeDisabled();
+
+    await page.evaluate(() =>
+      mount({
+        attrs: { readonly: true },
+        options: { toolbar: "bold || undo redo | ai", writingAssistant: "native" },
+      }),
+    );
+    await expect(page.locator('[data-command="ai"]')).toBeDisabled();
+    await expect(page.locator('[data-command="bold"]')).toBeDisabled();
   });
 });
 
