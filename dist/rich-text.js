@@ -711,12 +711,12 @@ ${html}`, {
         const value = this.input.value.trim();
         if (!value)
           return;
-        this.panel.close("submit", false);
+        this.panel.close("submit", true);
         this._settle(value);
       };
       generate.addEventListener("click", submit);
       this.input.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey))
+        if (event.key !== "Enter" || event.isComposing || !(event.ctrlKey || event.metaKey))
           return;
         event.preventDefault();
         submit();
@@ -3003,7 +3003,7 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS;
       this._resolve = null;
       apply.addEventListener("click", () => this._submit(this.input.value));
       this.input.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter")
+        if (event.key !== "Enter" || event.isComposing)
           return;
         event.preventDefault();
         this._submit(this.input.value);
@@ -6513,7 +6513,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       if (content)
         content.replaceChildren(sanitizeToDOMFragment(pending.html, this.squire));
       const active = this.source.ownerDocument.activeElement;
-      const focusPreview = Boolean(this._focusSession && active && (active === this.surface || this.toolbar.contains(active)));
+      const focusPreview = Boolean(active && (active === this.surface || this.toolbar.contains(active)));
       this.assistantPreviewPanel?.open(button, { focus: focusPreview });
     }
     _closeAssistantPreview() {
