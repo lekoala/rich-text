@@ -1,6 +1,5 @@
 import Squire from "squire-rte";
 import { LinkPanel } from "./link-panel.js";
-import { AnchoredPanel } from "./panel.js";
 export type MentionInsert = {
     type: "mention";
     id: string;
@@ -80,6 +79,7 @@ export type RichTextOptions = {
  * Small, opinionated Squire adapter. The supplied textarea remains the form-value owner.
  */
 export declare class RichText {
+    #private;
     source: HTMLTextAreaElement;
     /** @type {{
      * toolbar: string[],
@@ -146,35 +146,8 @@ export declare class RichText {
     _activeSuggestion: number;
     /** @type {(() => void) | null} */
     _stopSuggestionAutoUpdate: (() => void) | null;
-    _assistantAvailability: string;
-    _assistantExternal: boolean;
-    _assistantContextFocusChecked: boolean;
-    /** @type {typeof import("./writing-assistant.js") | null} */
-    _assistantModule: typeof import("./writing-assistant.js") | null;
-    /** @type {import("./writing-assistant.js").NativeWritingAssistant | null} */
-    _assistant: import("./writing-assistant.js").NativeWritingAssistant | null;
-    /** @type {AbortController | null} */
-    _assistantAbort: AbortController | null;
-    _assistantRequest: number;
-    _assistantBusy: boolean;
-    /** @type {{ action: string, html: string, sourceHtml: string } | null} */
-    _assistantPending: {
-        action: string;
-        html: string;
-        sourceHtml: string;
-    } | null;
-    /** @type {(() => void) | null} */
-    _stopAssistantMenuUpdate: (() => void) | null;
     /** @type {LinkPanel | null} */
     linkPanel: LinkPanel | null;
-    /** @type {AnchoredPanel | null} */
-    assistantPreviewPanel: AnchoredPanel | null;
-    /** @type {import("./writing-assistant.js").WritingInstructionPanel | null} */
-    assistantInstructionPanel: import("./writing-assistant.js").WritingInstructionPanel | null;
-    /** @type {HTMLDivElement | null} */
-    assistantMenu: HTMLDivElement | null;
-    /** @type {HTMLDivElement | null} */
-    assistantPreview: HTMLDivElement | null;
     shell: HTMLDivElement;
     toolbar: HTMLDivElement;
     surface: HTMLDivElement;
@@ -266,31 +239,6 @@ export declare class RichText {
      * @returns {HTMLDivElement | null}
      */
     _buildToolbarGroup(commands: string[]): HTMLDivElement | null;
-    /** @returns {boolean} */
-    _assistantVisible(): boolean;
-    _setupWritingAssistant(): Promise<void>;
-    /** @returns {string} */
-    _assistantLanguage(): string;
-    _refreshWritingAssistantContext(): void;
-    _ensureAssistantUi(): void;
-    /** @returns {HTMLButtonElement | null} */
-    _assistantButton(): HTMLButtonElement | null;
-    _toggleAssistantMenu(): void;
-    _openAssistantMenu(): void;
-    _closeAssistantMenu(): void;
-    /** @param {KeyboardEvent} event */
-    _onAssistantMenuKeydown(event: KeyboardEvent): void;
-    /** @param {Event} event */
-    _onAssistantClick(event: Event): void;
-    _cancelAssistantRequest(): void;
-    /** @returns {Promise<string | null>} */
-    _requestAssistantInstruction(): Promise<string | null>;
-    /** @param {string} action */
-    _runAssistantAction(action: string): Promise<void>;
-    _showAssistantPreview(): void;
-    _closeAssistantPreview(): void;
-    _applyAssistantPreview(): void;
-    _dismissAssistantPreview(): void;
     /** @returns {HTMLButtonElement[]} */
     _enabledToolbarButtons(): HTMLButtonElement[];
     /** @param {HTMLButtonElement | null} [preferred] */
@@ -312,7 +260,6 @@ export declare class RichText {
      * @returns {Promise<string | null>}
      */
     _requestLinkWithPanel(href: string): Promise<string | null>;
-    _closeAssistantInstruction(): void;
     _toggleLink(): Promise<void>;
     _updateToolbarState(): void;
     /** @param {string} html */
