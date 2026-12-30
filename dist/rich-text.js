@@ -74,17 +74,28 @@
     if (!value.startsWith("<") || !value.endsWith(">")) {
       throw new Error("The writing assistant did not return an HTML fragment.");
     }
+    const doc = globalThis.document;
+    if (doc) {
+      const template = doc.createElement("template");
+      template.innerHTML = value;
+      if (!template.content.firstElementChild)
+        throw new Error("The writing assistant did not return an HTML fragment.");
+      for (const node of template.content.childNodes) {
+        if (node.nodeType === Node.COMMENT_NODE || node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) {
+          throw new Error("The writing assistant returned text outside the HTML fragment.");
+        }
+      }
+    }
     return value;
   }
 
   class NativeWritingAssistant {
     constructor(language) {
       this.language = language;
-      this._sessionPromise = null;
+      this._sessionPromises = new Set;
+      this._sessions = new Set;
     }
-    _session() {
-      if (this._sessionPromise)
-        return this._sessionPromise;
+    async _session() {
       const model = languageModel();
       if (!model)
         throw new Error("The native language model is unavailable.");
@@ -93,27 +104,41 @@
         expectedOutputs: [{ type: "text", languages: [this.language] }],
         initialPrompts: [{ role: "system", content: SYSTEM_PROMPT }]
       });
-      this._sessionPromise = promise;
-      promise.catch(() => {
-        if (this._sessionPromise === promise)
-          this._sessionPromise = null;
-      });
-      return promise;
+      this._sessionPromises.add(promise);
+      try {
+        const session = await promise;
+        this._sessions.add(session);
+        return session;
+      } finally {
+        this._sessionPromises.delete(promise);
+      }
     }
     async transform(html, action, customInstruction, signal) {
       const instruction = action === "custom" ? String(customInstruction ?? "").trim() : INSTRUCTIONS[action];
       if (!instruction)
         throw new Error("The writing assistant instruction is empty.");
       const session = await this._session();
-      const output = await session.prompt(`Instruction: ${instruction}
+      try {
+        const output = await session.prompt(`Instruction: ${instruction}
 
 HTML fragment:
-${html}`, { signal });
-      return extractAssistantHtml(output);
+${html}`, {
+          signal
+        });
+        return extractAssistantHtml(output);
+      } finally {
+        this._sessions.delete(session);
+        session.destroy?.();
+      }
     }
     destroy() {
-      this._sessionPromise?.then((session) => session.destroy?.()).catch(() => {});
-      this._sessionPromise = null;
+      for (const promise of this._sessionPromises) {
+        promise.then((session) => session.destroy?.()).catch(() => {});
+      }
+      for (const session of this._sessions)
+        session.destroy?.();
+      this._sessionPromises.clear();
+      this._sessions.clear();
     }
   }
   var SYSTEM_PROMPT = `You transform HTML fragments from a small rich text editor.
@@ -5783,6 +5808,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     }
     _buildToolbar() {
       const doc = this.source.ownerDocument;
+      const active = doc.activeElement;
+      const activeCommand = active instanceof HTMLButtonElement && this.toolbar.contains(active) ? active.dataset.command : null;
       this.toolbar.replaceChildren();
       const sections = toolbarSections(this.options.toolbar);
       for (const commands of sections.start) {
@@ -5806,6 +5833,16 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         this._updateToolbarState();
       else
         this._syncToolbarTabStops();
+      if (!activeCommand)
+        return;
+      const replacement = [...this.toolbar.querySelectorAll("button[data-command]")].find((button) => button instanceof HTMLButtonElement && button.dataset.command === activeCommand && !button.disabled);
+      const fallback = replacement instanceof HTMLButtonElement ? replacement : this._enabledToolbarButtons()[0] ?? null;
+      if (fallback) {
+        fallback.focus();
+        this._syncToolbarTabStops(fallback);
+      } else {
+        this.squire?.focus();
+      }
     }
     _buildToolbarGroup(commands) {
       const doc = this.source.ownerDocument;
@@ -6032,6 +6069,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       const action = target.closest("[data-assistant-action]");
       if (action instanceof HTMLElement && this.assistantMenu?.contains(action)) {
         this._closeAssistantMenu();
+        this.squire.focus();
         this._runAssistantAction(action.dataset.assistantAction ?? "");
         return;
       }
@@ -6076,13 +6114,16 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         if (this.source.value !== html)
           return;
         const doc = this.source.ownerDocument;
-        if (!this._assistantModule?.hasAssistantContent(corrected, doc)) {
+        const container = doc.createElement("div");
+        container.append(sanitizeToDOMFragment(corrected, this.squire));
+        const sanitized = container.innerHTML;
+        if (!this._assistantModule?.hasAssistantContent(sanitized, doc)) {
           throw new Error("The writing assistant returned an empty correction.");
         }
-        if (!this._assistantModule.mentionsPreserved(html, corrected, doc)) {
+        if (!this._assistantModule.mentionsPreserved(html, sanitized, doc)) {
           throw new Error("The writing assistant changed a structured mention.");
         }
-        this._assistantPending = { action, html: corrected, sourceHtml: html };
+        this._assistantPending = { action, html: sanitized, sourceHtml: html };
         this._showAssistantPreview();
       } catch (error) {
         if (!controller.signal.aborted && !this._disposed) {
@@ -6123,7 +6164,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       this._stopAssistantPreviewUpdate?.();
       this._stopAssistantPreviewUpdate = autoUpdate(button, preview, () => reposition(button, preview, { placement: "bottom-end", distance: 4 }));
       const apply = preview.querySelector("[data-assistant-apply]");
-      if (apply instanceof HTMLButtonElement)
+      if (apply instanceof HTMLButtonElement && this._focusSession)
         apply.focus();
     }
     _closeAssistantPreview() {

@@ -35,8 +35,10 @@ export declare function hasAssistantContent(html: string, doc: Document): boolea
 export declare function extractAssistantHtml(output: string): string;
 export declare class NativeWritingAssistant {
     language: string;
-    /** @type {Promise<any> | null} */
-    _sessionPromise: Promise<any> | null;
+    /** @type {Set<Promise<any>>} */
+    _sessionPromises: Set<Promise<any>>;
+    /** @type {Set<any>} */
+    _sessions: Set<any>;
     /** @param {string} language */
     constructor(language: string);
     /** @returns {Promise<any>} */
