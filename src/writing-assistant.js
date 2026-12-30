@@ -241,7 +241,7 @@ export class WritingInstructionPanel {
     };
     generate.addEventListener("click", submit);
     this.input.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
+      if (event.key !== "Enter" || event.isComposing || !(event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
       submit();
     });

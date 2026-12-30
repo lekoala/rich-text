@@ -578,6 +578,34 @@ test.describe("links", () => {
     await expect(page.locator(".rt-editor a")).toHaveCount(1);
   });
 
+  test("does not submit the link panel while IME composition is confirming", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({ html: "<p>Hello</p>" });
+      caretIn("Hello", 2);
+    });
+
+    await page.locator('[data-command="link"]').click();
+    const panel = page.locator(".rt-link-panel");
+    const input = page.getByLabel("URL");
+    await input.fill("https://ime.test");
+    await input.evaluate((element) => {
+      element.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true }),
+      );
+    });
+    await expect(panel).toBeVisible();
+    await expect(page.locator(".rt-editor a")).toHaveCount(0);
+
+    await input.evaluate((element) => {
+      element.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", isComposing: false, bubbles: true, cancelable: true }),
+      );
+    });
+    await expect(panel).toBeHidden();
+    await expect(page.locator(".rt-editor a")).toHaveAttribute("href", "https://ime.test");
+  });
+
   test("keeps an open link panel anchored when the toolbar is rebuilt", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {
