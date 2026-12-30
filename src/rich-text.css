@@ -133,6 +133,51 @@ rich-text {
   cursor: default;
 }
 
+.rt-button-content {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rt-button.rt-loading {
+  position: relative;
+}
+
+.rt-button.rt-loading:disabled {
+  opacity: 1;
+  cursor: progress;
+}
+
+.rt-button.rt-loading .rt-button-content {
+  visibility: hidden;
+}
+
+.rt-button.rt-loading::after {
+  position: absolute;
+  inset-block-start: calc(50% - 0.5em);
+  inset-inline-start: calc(50% - 0.5em);
+  box-sizing: border-box;
+  inline-size: 1em;
+  block-size: 1em;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  content: "";
+  animation: rt-spin 0.7s linear infinite;
+}
+
+@keyframes rt-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rt-button.rt-loading::after {
+    animation: none;
+  }
+}
+
 /* Editing surface */
 
 .rt-editor {

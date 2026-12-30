@@ -15,6 +15,43 @@ const INSTRUCTIONS = {
   expand: "Expand the text with relevant detail while preserving its meaning and tone.",
 };
 
+/**
+ * Visible and accessible writing-assistant labels.
+ * @typedef {Object} WritingAssistantLabels
+ * @property {string} menuLabel Accessible name of the action menu.
+ * @property {string} proofread
+ * @property {string} rewrite
+ * @property {string} shorten
+ * @property {string} expand
+ * @property {string} customInstruction Action opening the custom-instruction panel.
+ * @property {string} instructionTitle Custom-instruction panel title and input accessible name.
+ * @property {string} instructionPlaceholder
+ * @property {string} instructionCancel
+ * @property {string} instructionGenerate
+ * @property {string} previewLabel Accessible name of the suggestion panel.
+ * @property {string} previewApply
+ * @property {string} previewDismiss
+ * @property {string} previewMeta Preview metadata template; `{action}` is replaced by the localized action name.
+ */
+
+/** @type {WritingAssistantLabels} */
+const DEFAULT_LABELS = Object.freeze({
+  menuLabel: "Writing assistant actions",
+  proofread: "Proofread",
+  rewrite: "Rewrite",
+  shorten: "Shorten",
+  expand: "Expand",
+  customInstruction: "Custom instruction…",
+  instructionTitle: "Custom instruction",
+  instructionPlaceholder: "Make this message more concise.",
+  instructionCancel: "Cancel",
+  instructionGenerate: "Generate",
+  previewLabel: "Writing assistant suggestion",
+  previewApply: "Apply correction",
+  previewDismiss: "Dismiss",
+  previewMeta: "{action} · on your device",
+});
+
 /** @returns {any | null} */
 function languageModel() {
   return /** @type {any} */ (globalThis).LanguageModel ?? null;
@@ -195,14 +232,17 @@ class NativeWritingAssistant {
 
 /** Internal form panel for a custom writing instruction. */
 class WritingInstructionPanel {
-  /** @param {HTMLElement} parent */
-  constructor(parent) {
+  /**
+   * @param {HTMLElement} parent
+   * @param {WritingAssistantLabels} labels
+   */
+  constructor(parent, labels) {
     const doc = parent.ownerDocument;
     this.panel = new AnchoredPanel({
       document: doc,
       parent,
       className: "rt-panel rt-instruction-panel",
-      label: "Custom instruction",
+      label: labels.instructionTitle,
       onClose: (reason) => {
         if (reason !== "submit") this._settle(null);
       },
@@ -210,25 +250,25 @@ class WritingInstructionPanel {
 
     const title = doc.createElement("div");
     title.className = "rt-panel-title";
-    title.textContent = "Custom instruction";
+    title.textContent = labels.instructionTitle;
     this.form = doc.createElement("div");
     this.form.className = "rt-panel-form";
     this.input = doc.createElement("textarea");
     this.input.className = "rt-panel-input rt-panel-textarea";
     this.input.rows = 4;
-    this.input.placeholder = "Make this message more concise.";
+    this.input.placeholder = labels.instructionPlaceholder;
     this.input.dataset.panelInitialFocus = "";
-    this.input.setAttribute("aria-label", "Custom instruction");
+    this.input.setAttribute("aria-label", labels.instructionTitle);
 
     const actions = doc.createElement("div");
     actions.className = "rt-panel-actions";
     const cancel = doc.createElement("button");
     cancel.type = "button";
-    cancel.textContent = "Cancel";
+    cancel.textContent = labels.instructionCancel;
     const generate = doc.createElement("button");
     generate.type = "button";
     generate.className = "rt-panel-primary";
-    generate.textContent = "Generate";
+    generate.textContent = labels.instructionGenerate;
     actions.append(cancel, generate);
     this.form.append(this.input, actions);
     this.panel.element.append(title, this.form);
@@ -308,6 +348,8 @@ export class WritingAssistant {
   #host;
   /** @type {"auto" | "native"} */
   #mode;
+  /** @type {WritingAssistantLabels} */
+  #labels;
   /** @type {"pending" | "available" | "unavailable"} */
   #availability = "pending";
   #external = false;
@@ -338,10 +380,12 @@ export class WritingAssistant {
   /**
    * @param {WritingAssistantHost} host
    * @param {"auto" | "native"} mode
+   * @param {Partial<WritingAssistantLabels>} [labels]
    */
-  constructor(host, mode) {
+  constructor(host, mode, labels = {}) {
     this.#host = host;
     this.#mode = mode;
+    this.#labels = { ...DEFAULT_LABELS, ...labels };
     const signal = this.#controller.signal;
     host.shell.addEventListener("focusin", () => this.#onFocusIn(), { signal });
     host.shell.addEventListener(
@@ -497,7 +541,7 @@ export class WritingAssistant {
       document: doc,
       parent: this.#host.shell,
       className: "rt-assistant-menu",
-      label: "Writing assistant actions",
+      label: this.#labels.menuLabel,
       role: "menu",
       onClose: (reason) => {
         const anchor = this.#menuAnchor;
@@ -509,11 +553,11 @@ export class WritingAssistant {
     const menu = /** @type {HTMLDivElement} */ (menuPanel.element);
     menu.id = `rt-assistant-menu-${++uid}`;
     for (const [action, label] of [
-      ["proofread", "Proofread"],
-      ["rewrite", "Rewrite"],
-      ["shorten", "Shorten"],
-      ["expand", "Expand"],
-      ["custom", "Custom instruction…"],
+      ["proofread", this.#labels.proofread],
+      ["rewrite", this.#labels.rewrite],
+      ["shorten", this.#labels.shorten],
+      ["expand", this.#labels.expand],
+      ["custom", this.#labels.customInstruction],
     ]) {
       const item = doc.createElement("button");
       item.type = "button";
@@ -539,7 +583,7 @@ export class WritingAssistant {
       document: doc,
       parent: this.#host.shell,
       className: "rt-panel rt-assistant-preview",
-      label: "Writing assistant suggestion",
+      label: this.#labels.previewLabel,
       onClose: () => {
         this.#pending = null;
       },
@@ -557,18 +601,18 @@ export class WritingAssistant {
     apply.type = "button";
     apply.className = "rt-panel-primary";
     apply.dataset.assistantApply = "";
-    apply.textContent = "Apply correction";
+    apply.textContent = this.#labels.previewApply;
     const dismiss = doc.createElement("button");
     dismiss.type = "button";
     dismiss.dataset.assistantDismiss = "";
-    dismiss.textContent = "Dismiss";
+    dismiss.textContent = this.#labels.previewDismiss;
     actions.append(apply, dismiss);
     preview.append(meta, content, actions);
     preview.addEventListener("click", (event) => this.#onPreviewClick(event), {
       signal: this.#controller.signal,
     });
 
-    this.#instructionPanel = new WritingInstructionPanel(this.#host.shell);
+    this.#instructionPanel = new WritingInstructionPanel(this.#host.shell, this.#labels);
     this.#menuPanel = menuPanel;
     this.#menu = menu;
     this.#preview = preview;
@@ -704,7 +748,18 @@ export class WritingAssistant {
     if (!preview || !anchor) return;
     const meta = preview.querySelector("[data-assistant-meta]");
     const content = preview.querySelector("[data-assistant-content]");
-    if (meta) meta.textContent = `${pending.action} · on your device`;
+    if (meta) {
+      /** @type {Record<string, string>} */
+      const actionLabels = {
+        proofread: this.#labels.proofread,
+        rewrite: this.#labels.rewrite,
+        shorten: this.#labels.shorten,
+        expand: this.#labels.expand,
+        custom: this.#labels.instructionTitle,
+      };
+      const actionLabel = actionLabels[pending.action] ?? pending.action;
+      meta.textContent = this.#labels.previewMeta.replaceAll("{action}", actionLabel);
+    }
     if (content) {
       const template = this.#doc().createElement("template");
       template.innerHTML = pending.html;

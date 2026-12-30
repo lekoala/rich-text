@@ -5,6 +5,7 @@ import {
   RichText,
   type RichTextElement,
   type RichTextOptions,
+  type WritingAssistantLabels,
 } from "@lekoala/rich-text";
 
 const textarea = document.createElement("textarea");
@@ -21,7 +22,29 @@ const options: RichTextOptions = {
   ],
   requestLink: async ({ href }) => (isSafeHref(href) ? href : null),
   writingAssistant: "auto",
+  writingAssistantLabels: {
+    proofread: "Relire",
+    previewApply: "Appliquer la correction",
+    previewMeta: "{action} · sur cet appareil",
+  },
 };
+const assistantLabels: WritingAssistantLabels = {
+  menuLabel: "Actions",
+  proofread: "Proofread",
+  rewrite: "Rewrite",
+  shorten: "Shorten",
+  expand: "Expand",
+  customInstruction: "Custom instruction…",
+  instructionTitle: "Custom instruction",
+  instructionPlaceholder: "Instruction",
+  instructionCancel: "Cancel",
+  instructionGenerate: "Generate",
+  previewLabel: "Suggestion",
+  previewApply: "Apply",
+  previewDismiss: "Dismiss",
+  previewMeta: "{action} · on this device",
+};
+void assistantLabels;
 const editor = new RichText(textarea, options);
 editor.getMentions();
 editor.refresh().sync();
