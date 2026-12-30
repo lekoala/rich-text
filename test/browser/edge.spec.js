@@ -1225,6 +1225,12 @@ test.describe("writing assistant", () => {
 
     await button.click();
     await expect(menu).toBeVisible();
+    await page.locator('[data-command="bold"]').focus();
+    await page.keyboard.press("Enter");
+    await expect(menu).toBeHidden();
+
+    await button.click();
+    await expect(menu).toBeVisible();
     await button.click();
     await expect(menu).toBeHidden();
 
