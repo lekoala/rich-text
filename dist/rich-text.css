@@ -255,7 +255,7 @@ rich-text {
 }
 
 .rt-assistant-content {
-  min-block-size: 0;
+  min-block-size: 3rem;
   max-block-size: min(14rem, var(--available-height, 14rem));
   overflow: auto;
   padding: 0.5rem;

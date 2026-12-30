@@ -1144,9 +1144,11 @@ test.describe("writing assistant", () => {
         previewTop: preview.top,
         previewBottom: preview.bottom,
         applyBottom: apply.bottom,
+        contentHeight: document.querySelector(".rt-assistant-content").getBoundingClientRect().height,
       };
     });
     expect(metrics.previewTop).toBeGreaterThanOrEqual(0);
+    expect(metrics.contentHeight).toBeGreaterThanOrEqual(47);
     expect(metrics.previewBottom).toBeLessThanOrEqual(metrics.innerHeight + 1);
     expect(metrics.applyBottom).toBeLessThanOrEqual(metrics.previewBottom + 1);
   });
