@@ -335,6 +335,36 @@ leave the device with a cloud backend; keep that in mind before enabling the ass
 also be evaluated for the target language and for HTML/mention preservation. `demo/writing-assistant-polyfill.html`
 shows a Transformers.js integration whose third-party code and model are loaded only after an explicit user request.
 
+### Shared models and browser extensions
+
+Any browser, extension or host application that exposes the standard `window.LanguageModel` surface can drive the
+assistant without provider-specific code in rich-text. These implementations stay external user/application choices:
+rich-text neither installs nor configures them. They also differ from writing-assistant extensions such as Grammit:
+they provide an AI engine to pages rather than a competing editing UI.
+
+- [Cross-Origin Storage](https://github.com/web-ai-community/cross-origin-storage-extension) shares large files
+  across origins by cryptographic hash. It is available for [Chrome and Chromium-based browsers](https://chromewebstore.google.com/detail/cross-origin-storage/denpnpcgjgikjpoglpjefakmdcbmlgih),
+  [Firefox on desktop and Android](https://addons.mozilla.org/en-US/firefox/addon/cross-origin-storage/) and
+  [Safari on macOS, iOS and iPadOS](https://apps.apple.com/be/app/cross-origin-storage/id6788319695). Transformers.js
+  can use it through `env.experimental_useCrossOriginStorage = true`; the Transformers.js backend in
+  `prompt-api-polyfill@1.25.1` enables that flag itself. This shares downloaded model/runtime files, not a loaded
+  model instance, memory or user preferences. The underlying browser API is still experimental.
+- [Built-in AI](https://github.com/GoogleChromeLabs/web-ai-demos/tree/main/built-in-ai-extension) is a
+  [Chrome extension](https://chromewebstore.google.com/detail/built-in-ai/aekdeffgkjegkdbdnkllpaeakcapfjdb) that
+  injects `LanguageModel` and related APIs into pages. Its options let the user run Transformers.js locally or choose
+  Gemini, OpenAI or Firebase AI in the cloud; cloud backends have the same privacy caveat as a cloud polyfill.
+- [Local LLM](https://chromewebstore.google.com/detail/local-llm/chhoefopddonlgkjdgcgkdmiofkpjmof) is another Chrome
+  implementation of `window.LanguageModel`, with per-site approval, an on-device default model and optional cloud or
+  self-hosted providers.
+- [Built-in AI Browser](https://github.com/tomayac/chromium-ios-built-in-ai/) is an experimental iOS/iPadOS browser,
+  also distributed on the [App Store](https://apps.apple.com/us/app/built-in-ai-browser/id6824947028), that exposes
+  the built-in AI APIs to every page. Apple Foundation Models back them on Apple Intelligence devices and Gemma 4
+  E2B backs them on other devices.
+
+Chrome on Android and iOS does not install desktop-style extensions. On Android, the documented Cross-Origin Storage
+path is Firefox; on iPhone or iPad, use the Safari extension or the experimental browser. These integrations still
+need real-device testing with the target language and HTML before production rollout.
+
 For that reason, the built-in `previewMeta` default is neutral (`{action}`). Applications that know which backend is
 installed can make the provenance explicit:
 
