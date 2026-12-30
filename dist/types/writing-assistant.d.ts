@@ -1,3 +1,4 @@
+import { AnchoredPanel } from "./panel.js";
 /**
  * Native writing assistance is shown only when the model is already usable: `downloadable` would otherwise
  * turn a toolbar click into a potentially large browser download.
@@ -52,5 +53,24 @@ export declare class NativeWritingAssistant {
      */
     transform(html: string, action: string, customInstruction?: string, signal?: AbortSignal): Promise<string>;
     destroy(): void;
+}
+/** Internal form panel for a custom writing instruction. */
+export declare class WritingInstructionPanel {
+    panel: AnchoredPanel;
+    form: HTMLDivElement;
+    input: HTMLTextAreaElement;
+    /** @type {((value: string | null) => void) | null} */
+    _resolve: ((value: string | null) => void) | null;
+    /** @param {HTMLElement} parent */
+    constructor(parent: HTMLElement);
+    /**
+     * @param {HTMLElement} anchor
+     * @returns {Promise<string | null>}
+     */
+    request(anchor: HTMLElement): Promise<string | null>;
+    cancel(): void;
+    destroy(): void;
+    /** @param {string | null} value */
+    _settle(value: string | null): void;
 }
 //# sourceMappingURL=writing-assistant.d.ts.map

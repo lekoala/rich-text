@@ -1,4 +1,6 @@
 import Squire from "squire-rte";
+import { LinkPanel } from "./link-panel.js";
+import { AnchoredPanel } from "./panel.js";
 export type MentionInsert = {
     type: "mention";
     id: string;
@@ -146,6 +148,7 @@ export declare class RichText {
     _stopSuggestionAutoUpdate: (() => void) | null;
     _assistantAvailability: string;
     _assistantExternal: boolean;
+    _assistantContextFocusChecked: boolean;
     /** @type {typeof import("./writing-assistant.js") | null} */
     _assistantModule: typeof import("./writing-assistant.js") | null;
     /** @type {import("./writing-assistant.js").NativeWritingAssistant | null} */
@@ -162,8 +165,12 @@ export declare class RichText {
     } | null;
     /** @type {(() => void) | null} */
     _stopAssistantMenuUpdate: (() => void) | null;
-    /** @type {(() => void) | null} */
-    _stopAssistantPreviewUpdate: (() => void) | null;
+    /** @type {LinkPanel | null} */
+    linkPanel: LinkPanel | null;
+    /** @type {AnchoredPanel | null} */
+    assistantPreviewPanel: AnchoredPanel | null;
+    /** @type {import("./writing-assistant.js").WritingInstructionPanel | null} */
+    assistantInstructionPanel: import("./writing-assistant.js").WritingInstructionPanel | null;
     /** @type {HTMLDivElement | null} */
     assistantMenu: HTMLDivElement | null;
     /** @type {HTMLDivElement | null} */
@@ -265,7 +272,6 @@ export declare class RichText {
     /** @returns {string} */
     _assistantLanguage(): string;
     _refreshWritingAssistantContext(): void;
-    _scheduleAssistantContextCheck(): void;
     _ensureAssistantUi(): void;
     /** @returns {HTMLButtonElement | null} */
     _assistantButton(): HTMLButtonElement | null;
@@ -277,6 +283,8 @@ export declare class RichText {
     /** @param {Event} event */
     _onAssistantClick(event: Event): void;
     _cancelAssistantRequest(): void;
+    /** @returns {Promise<string | null>} */
+    _requestAssistantInstruction(): Promise<string | null>;
     /** @param {string} action */
     _runAssistantAction(action: string): Promise<void>;
     _showAssistantPreview(): void;
@@ -295,6 +303,16 @@ export declare class RichText {
     _onToolbarClick(event: Event): Promise<void>;
     /** @param {string} command */
     _executeCommand(command: string): Promise<void>;
+    _cancelLinkRequest(): void;
+    _ensureLinkPanel(): void;
+    /**
+     * Default asynchronous link UI. The answer still goes through the same stale-request and href policy as a
+     * custom `requestLink` integration.
+     * @param {string} href
+     * @returns {Promise<string | null>}
+     */
+    _requestLinkWithPanel(href: string): Promise<string | null>;
+    _closeAssistantInstruction(): void;
     _toggleLink(): Promise<void>;
     _updateToolbarState(): void;
     /** @param {string} html */

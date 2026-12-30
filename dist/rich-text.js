@@ -21,157 +21,10 @@
     return res;
   };
 
-  // src/writing-assistant.js
-  var exports_writing_assistant = {};
-  __export(exports_writing_assistant, {
-    NativeWritingAssistant: () => NativeWritingAssistant,
-    extractAssistantHtml: () => extractAssistantHtml,
-    hasAssistantContent: () => hasAssistantContent,
-    hasGrammit: () => hasGrammit,
-    hasNativeWritingAssistant: () => hasNativeWritingAssistant,
-    mentionsPreserved: () => mentionsPreserved
-  });
-  function languageModel() {
-    return globalThis.LanguageModel ?? null;
-  }
-  async function hasNativeWritingAssistant(language) {
-    const model = languageModel();
-    if (!model)
-      return false;
-    try {
-      const availability = await model.availability({
-        expectedInputs: [{ type: "text", languages: [language] }],
-        expectedOutputs: [{ type: "text", languages: [language] }]
-      });
-      return availability === "available";
-    } catch {
-      return false;
-    }
-  }
-  function hasGrammit(root) {
-    return Boolean(root.querySelector('.editor-badge-toolbar img[src^="chrome-extension://pkfmoknmnkbidlniedaloiijibdpjjmm/"]'));
-  }
-  function mentionsPreserved(beforeHtml, afterHtml, doc) {
-    const identity = (html) => {
-      const template = doc.createElement("template");
-      template.innerHTML = html;
-      return [...template.content.querySelectorAll("[data-rt-mention]")].map((mention) => `${mention.getAttribute("data-rt-mention")}\x00${mention.getAttribute("data-id") ?? ""}\x00${mention.textContent?.trim() ?? ""}`);
-    };
-    const before = identity(beforeHtml);
-    const after = identity(afterHtml);
-    return before.length === after.length && before.every((value, index) => value === after[index]);
-  }
-  function hasAssistantContent(html, doc) {
-    const template = doc.createElement("template");
-    template.innerHTML = html;
-    return Boolean(template.content.textContent?.trim());
-  }
-  function extractAssistantHtml(output) {
-    let value = String(output ?? "").trim();
-    const fence = value.match(/^```(?:html)?\s*\n([\s\S]*?)\n```$/i);
-    if (fence)
-      value = fence[1].trim();
-    if (!value.startsWith("<") || !value.endsWith(">")) {
-      throw new Error("The writing assistant did not return an HTML fragment.");
-    }
-    const doc = globalThis.document;
-    if (doc) {
-      const template = doc.createElement("template");
-      template.innerHTML = value;
-      if (!template.content.firstElementChild)
-        throw new Error("The writing assistant did not return an HTML fragment.");
-      let hasBlock = false;
-      let hasLooseText = false;
-      for (const node of template.content.childNodes) {
-        if (node.nodeType === Node.COMMENT_NODE) {
-          throw new Error("The writing assistant returned text outside the HTML fragment.");
-        }
-        if (node.nodeType === Node.TEXT_NODE && node.textContent?.trim())
-          hasLooseText = true;
-        if (node.nodeType === Node.ELEMENT_NODE && /^(?:p|div|ul|ol|li|blockquote|section|article|h[1-6]|pre|table)$/i.test(node.localName)) {
-          hasBlock = true;
-        }
-      }
-      if (hasBlock && hasLooseText) {
-        throw new Error("The writing assistant returned text outside the HTML fragment.");
-      }
-    }
-    return value;
-  }
-
-  class NativeWritingAssistant {
-    constructor(language) {
-      this.language = language;
-      this._sessionPromises = new Set;
-      this._sessions = new Set;
-    }
-    async _session() {
-      const model = languageModel();
-      if (!model)
-        throw new Error("The native language model is unavailable.");
-      const promise = model.create({
-        expectedInputs: [{ type: "text", languages: [this.language] }],
-        expectedOutputs: [{ type: "text", languages: [this.language] }],
-        initialPrompts: [{ role: "system", content: SYSTEM_PROMPT }]
-      });
-      this._sessionPromises.add(promise);
-      try {
-        const session = await promise;
-        this._sessions.add(session);
-        return session;
-      } finally {
-        this._sessionPromises.delete(promise);
-      }
-    }
-    async transform(html, action, customInstruction, signal) {
-      const instruction = action === "custom" ? String(customInstruction ?? "").trim() : INSTRUCTIONS[action];
-      if (!instruction)
-        throw new Error("The writing assistant instruction is empty.");
-      const session = await this._session();
-      try {
-        const output = await session.prompt(`Instruction: ${instruction}
-
-HTML fragment:
-${html}`, {
-          signal
-        });
-        return extractAssistantHtml(output);
-      } finally {
-        this._sessions.delete(session);
-        session.destroy?.();
-      }
-    }
-    destroy() {
-      for (const promise of this._sessionPromises) {
-        promise.then((session) => session.destroy?.()).catch(() => {});
-      }
-      for (const session of this._sessions)
-        session.destroy?.();
-      this._sessionPromises.clear();
-      this._sessions.clear();
-    }
-  }
-  var SYSTEM_PROMPT = `You transform HTML fragments from a small rich text editor.
-Return only the transformed HTML fragment: no explanation, markdown, code fence or wrapper document.
-Preserve the existing tags, block structure, links and attributes as much as the instruction allows.
-Never remove or alter spans with data-rt-mention or their data-id attributes.
-For proofreading, edit text nodes only.`, INSTRUCTIONS;
-  var init_writing_assistant = __esm(() => {
-    INSTRUCTIONS = {
-      proofread: "Correct spelling, grammar and punctuation without rewriting the text unnecessarily.",
-      rewrite: "Rewrite the text clearly while preserving its meaning and approximate length.",
-      shorten: "Shorten the text while preserving its essential meaning.",
-      expand: "Expand the text with relevant detail while preserving its meaning and tone."
-    };
-  });
-
   // node_modules/@lekoala/floating/src/floating.js
   function crossAxisFor(side) {
     return side === "top" || side === "bottom" ? "x" : "y";
   }
-  var OPPOSITE = { top: "bottom", bottom: "top", left: "right", right: "left" };
-  var PLACEMENTS = new Set(Object.keys(OPPOSITE).flatMap((side) => [side, `${side}-start`, `${side}-end`]));
-  var COORDINATE_SPACES = new Set(["viewport", "document"]);
   function parsePlacement(placement) {
     if (!PLACEMENTS.has(placement))
       throw new TypeError(`Unknown placement: ${placement}`);
@@ -216,7 +69,6 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS;
     }
     return "dir" in reference && reference.dir === "rtl";
   }
-  var STABLE_SCROLLBAR_MAX_WIDTH = 25;
   function getViewportBoundary(doc) {
     const win = doc.defaultView;
     if (!win)
@@ -285,8 +137,6 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS;
     const rect = floating.getBoundingClientRect();
     return { width: width || rect.width, height: height || rect.height };
   }
-  var trackers = new WeakMap;
-  var TYPE_PRIORITY = { scroll: 0, resize: 1, "element-resize": 2 };
   function createTracker(doc) {
     const win = doc.defaultView;
     if (!win)
@@ -547,6 +397,373 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS;
     };
     return reposition(reference, floating, options);
   }
+  var OPPOSITE, PLACEMENTS, COORDINATE_SPACES, STABLE_SCROLLBAR_MAX_WIDTH = 25, trackers, TYPE_PRIORITY;
+  var init_floating = __esm(() => {
+    OPPOSITE = { top: "bottom", bottom: "top", left: "right", right: "left" };
+    PLACEMENTS = new Set(Object.keys(OPPOSITE).flatMap((side) => [side, `${side}-start`, `${side}-end`]));
+    COORDINATE_SPACES = new Set(["viewport", "document"]);
+    trackers = new WeakMap;
+    TYPE_PRIORITY = { scroll: 0, resize: 1, "element-resize": 2 };
+  });
+
+  // src/panel.js
+  class AnchoredPanel {
+    constructor({
+      document: doc,
+      parent,
+      className,
+      label,
+      role = "dialog",
+      placement = "bottom-end",
+      onClose
+    }) {
+      this.document = doc;
+      this.onClose = onClose;
+      this.placement = placement;
+      this.element = doc.createElement("div");
+      this.element.className = className;
+      this.element.id = `rt-panel-${++uid}`;
+      this.element.setAttribute("role", role);
+      this.element.setAttribute("aria-label", label);
+      this.element.hidden = true;
+      if ("showPopover" in this.element)
+        this.element.setAttribute("popover", "manual");
+      parent.append(this.element);
+      this._anchor = null;
+      this._previousFocus = null;
+      this._stopUpdate = null;
+      this._controller = null;
+    }
+    get isOpen() {
+      return !this.element.hidden;
+    }
+    contains(node) {
+      return this.element.contains(node);
+    }
+    open(anchor, { focus = true } = {}) {
+      this.close("reopen");
+      this._anchor = anchor;
+      const active = this.document.activeElement;
+      this._previousFocus = active instanceof HTMLElement ? active : null;
+      this.element.hidden = false;
+      if (this.element.hasAttribute("popover")) {
+        try {
+          if (!this.element.matches(":popover-open"))
+            this.element.showPopover();
+        } catch {}
+      }
+      this._position();
+      this._startAutoUpdate();
+      this._controller = new AbortController;
+      const signal = this._controller.signal;
+      this.document.addEventListener("pointerdown", this, { capture: true, signal });
+      this.element.addEventListener("keydown", this, { signal });
+      if (focus)
+        this._focusInitial();
+    }
+    reanchor(anchor) {
+      if (!this.isOpen)
+        return;
+      this._anchor = anchor;
+      this._position();
+      this._startAutoUpdate();
+    }
+    close(reason = "programmatic", restoreFocus = reason === "escape") {
+      const wasOpen = this.isOpen;
+      const previous = this._previousFocus;
+      this._stopUpdate?.();
+      this._stopUpdate = null;
+      this._controller?.abort();
+      this._controller = null;
+      this._anchor = null;
+      this._previousFocus = null;
+      if (this.element.hasAttribute("popover")) {
+        try {
+          if (this.element.matches(":popover-open"))
+            this.element.hidePopover();
+        } catch {}
+      }
+      this.element.hidden = true;
+      if (restoreFocus && previous?.isConnected)
+        previous.focus();
+      if (wasOpen && reason !== "reopen")
+        this.onClose?.(reason);
+    }
+    destroy() {
+      this.close("destroy", false);
+      this.element.remove();
+    }
+    handleEvent(event) {
+      if (event.type === "keydown")
+        this._onKeydown(event);
+      else
+        this._onDocumentPointerdown(event);
+    }
+    _onDocumentPointerdown(event) {
+      const target = event.target;
+      if (!(target instanceof Node))
+        return;
+      if (this.element.contains(target))
+        return;
+      if (this._anchor?.contains(target))
+        return;
+      this.close("outside", false);
+    }
+    _onKeydown(event) {
+      if (event.key !== "Escape")
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.close("escape");
+    }
+    _startAutoUpdate() {
+      if (!this._anchor)
+        return;
+      this._stopUpdate?.();
+      this._stopUpdate = autoUpdate(this._anchor, this.element, () => this._position());
+    }
+    _position() {
+      if (!this._anchor)
+        return;
+      reposition(this._anchor, this.element, { placement: this.placement, distance: 4 });
+    }
+    _focusInitial() {
+      const target = this.element.querySelector("[data-panel-initial-focus], input, textarea, select, button, [tabindex]");
+      if (target instanceof HTMLElement)
+        target.focus();
+    }
+  }
+  var uid = 0;
+  var init_panel = __esm(() => {
+    init_floating();
+  });
+
+  // src/writing-assistant.js
+  var exports_writing_assistant = {};
+  __export(exports_writing_assistant, {
+    NativeWritingAssistant: () => NativeWritingAssistant,
+    WritingInstructionPanel: () => WritingInstructionPanel,
+    extractAssistantHtml: () => extractAssistantHtml,
+    hasAssistantContent: () => hasAssistantContent,
+    hasGrammit: () => hasGrammit,
+    hasNativeWritingAssistant: () => hasNativeWritingAssistant,
+    mentionsPreserved: () => mentionsPreserved
+  });
+  function languageModel() {
+    return globalThis.LanguageModel ?? null;
+  }
+  async function hasNativeWritingAssistant(language) {
+    const model = languageModel();
+    if (!model)
+      return false;
+    try {
+      const availability = await model.availability({
+        expectedInputs: [{ type: "text", languages: [language] }],
+        expectedOutputs: [{ type: "text", languages: [language] }]
+      });
+      return availability === "available";
+    } catch {
+      return false;
+    }
+  }
+  function hasGrammit(root) {
+    return Boolean(root.querySelector('.editor-badge-toolbar img[src^="chrome-extension://pkfmoknmnkbidlniedaloiijibdpjjmm/"]'));
+  }
+  function mentionsPreserved(beforeHtml, afterHtml, doc) {
+    const identity = (html) => {
+      const template = doc.createElement("template");
+      template.innerHTML = html;
+      return [...template.content.querySelectorAll("[data-rt-mention]")].map((mention) => `${mention.getAttribute("data-rt-mention")}\x00${mention.getAttribute("data-id") ?? ""}\x00${mention.textContent?.trim() ?? ""}`);
+    };
+    const before = identity(beforeHtml);
+    const after = identity(afterHtml);
+    return before.length === after.length && before.every((value, index) => value === after[index]);
+  }
+  function hasAssistantContent(html, doc) {
+    const template = doc.createElement("template");
+    template.innerHTML = html;
+    return Boolean(template.content.textContent?.trim());
+  }
+  function extractAssistantHtml(output) {
+    let value = String(output ?? "").trim();
+    const fence = value.match(/^```(?:html)?\s*\n([\s\S]*?)\n```$/i);
+    if (fence)
+      value = fence[1].trim();
+    if (!value.startsWith("<") || !value.endsWith(">")) {
+      throw new Error("The writing assistant did not return an HTML fragment.");
+    }
+    const doc = globalThis.document;
+    if (doc) {
+      const template = doc.createElement("template");
+      template.innerHTML = value;
+      if (!template.content.firstElementChild)
+        throw new Error("The writing assistant did not return an HTML fragment.");
+      let hasBlock = false;
+      let hasLooseText = false;
+      for (const node of template.content.childNodes) {
+        if (node.nodeType === Node.COMMENT_NODE) {
+          throw new Error("The writing assistant returned text outside the HTML fragment.");
+        }
+        if (node.nodeType === Node.TEXT_NODE && node.textContent?.trim())
+          hasLooseText = true;
+        if (node.nodeType === Node.ELEMENT_NODE && /^(?:p|div|ul|ol|li|blockquote|section|article|h[1-6]|pre|table)$/i.test(node.localName)) {
+          hasBlock = true;
+        }
+      }
+      if (hasBlock && hasLooseText) {
+        throw new Error("The writing assistant returned text outside the HTML fragment.");
+      }
+    }
+    return value;
+  }
+
+  class NativeWritingAssistant {
+    constructor(language) {
+      this.language = language;
+      this._sessionPromises = new Set;
+      this._sessions = new Set;
+    }
+    async _session() {
+      const model = languageModel();
+      if (!model)
+        throw new Error("The native language model is unavailable.");
+      const promise = model.create({
+        expectedInputs: [{ type: "text", languages: [this.language] }],
+        expectedOutputs: [{ type: "text", languages: [this.language] }],
+        initialPrompts: [{ role: "system", content: SYSTEM_PROMPT }]
+      });
+      this._sessionPromises.add(promise);
+      try {
+        const session = await promise;
+        this._sessions.add(session);
+        return session;
+      } finally {
+        this._sessionPromises.delete(promise);
+      }
+    }
+    async transform(html, action, customInstruction, signal) {
+      const instruction = action === "custom" ? String(customInstruction ?? "").trim() : INSTRUCTIONS[action];
+      if (!instruction)
+        throw new Error("The writing assistant instruction is empty.");
+      const session = await this._session();
+      try {
+        const output = await session.prompt(`Instruction: ${instruction}
+
+HTML fragment:
+${html}`, {
+          signal
+        });
+        return extractAssistantHtml(output);
+      } finally {
+        this._sessions.delete(session);
+        session.destroy?.();
+      }
+    }
+    destroy() {
+      for (const promise of this._sessionPromises) {
+        promise.then((session) => session.destroy?.()).catch(() => {});
+      }
+      for (const session of this._sessions)
+        session.destroy?.();
+      this._sessionPromises.clear();
+      this._sessions.clear();
+    }
+  }
+
+  class WritingInstructionPanel {
+    constructor(parent) {
+      const doc = parent.ownerDocument;
+      this.panel = new AnchoredPanel({
+        document: doc,
+        parent,
+        className: "rt-panel rt-instruction-panel",
+        label: "Custom instruction",
+        onClose: (reason) => {
+          if (reason !== "submit")
+            this._settle(null);
+        }
+      });
+      const title = doc.createElement("div");
+      title.className = "rt-panel-title";
+      title.textContent = "Custom instruction";
+      this.form = doc.createElement("div");
+      this.form.className = "rt-panel-form";
+      this.input = doc.createElement("textarea");
+      this.input.className = "rt-panel-input rt-panel-textarea";
+      this.input.rows = 4;
+      this.input.placeholder = "Make this message more concise.";
+      this.input.dataset.panelInitialFocus = "";
+      this.input.setAttribute("aria-label", "Custom instruction");
+      const actions = doc.createElement("div");
+      actions.className = "rt-panel-actions";
+      const cancel = doc.createElement("button");
+      cancel.type = "button";
+      cancel.textContent = "Cancel";
+      const generate = doc.createElement("button");
+      generate.type = "button";
+      generate.className = "rt-panel-primary";
+      generate.textContent = "Generate";
+      actions.append(cancel, generate);
+      this.form.append(this.input, actions);
+      this.panel.element.append(title, this.form);
+      this._resolve = null;
+      const submit = () => {
+        const value = this.input.value.trim();
+        if (!value)
+          return;
+        this.panel.close("submit", false);
+        this._settle(value);
+      };
+      generate.addEventListener("click", submit);
+      this.input.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey))
+          return;
+        event.preventDefault();
+        submit();
+      });
+      cancel.addEventListener("click", () => this.panel.close("cancel", true));
+    }
+    request(anchor) {
+      this.panel.close("reopen", false);
+      this._settle(null);
+      const answer = new Promise((resolve) => {
+        this._resolve = resolve;
+      });
+      this.panel.open(anchor);
+      this.input.select();
+      return answer;
+    }
+    cancel() {
+      this.panel.close("cancel", false);
+      this._settle(null);
+    }
+    destroy() {
+      this._settle(null);
+      this.panel.destroy();
+    }
+    _settle(value) {
+      const resolve = this._resolve;
+      this._resolve = null;
+      resolve?.(value);
+    }
+  }
+  var SYSTEM_PROMPT = `You transform HTML fragments from a small rich text editor.
+Return only the transformed HTML fragment: no explanation, markdown, code fence or wrapper document.
+Preserve the existing tags, block structure, links and attributes as much as the instruction allows.
+Never remove or alter spans with data-rt-mention or their data-id attributes.
+For proofreading, edit text nodes only.`, INSTRUCTIONS;
+  var init_writing_assistant = __esm(() => {
+    init_panel();
+    INSTRUCTIONS = {
+      proofread: "Correct spelling, grammar and punctuation without rewriting the text unnecessarily.",
+      rewrite: "Rewrite the text clearly while preserving its meaning and approximate length.",
+      shorten: "Shorten the text while preserving its essential meaning.",
+      expand: "Expand the text with relevant detail while preserving its meaning and tone."
+    };
+  });
+
+  // src/rich-text.js
+  init_floating();
 
   // node_modules/squire-rte/dist/squire.mjs
   var gt = () => true;
@@ -2732,6 +2949,104 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS;
     const id = element.getAttribute("data-id") || "";
     return { type, id, label: element.textContent ?? "" };
   }
+
+  // src/link-panel.js
+  init_panel();
+
+  class LinkPanel {
+    constructor(parent) {
+      const doc = parent.ownerDocument;
+      this.panel = new AnchoredPanel({
+        document: doc,
+        parent,
+        className: "rt-panel rt-link-panel",
+        label: "Link",
+        onClose: (reason) => {
+          if (reason !== "submit")
+            this._settle(null);
+        }
+      });
+      const title = doc.createElement("div");
+      title.className = "rt-panel-title";
+      title.textContent = "Link";
+      this.form = doc.createElement("div");
+      this.form.className = "rt-panel-form";
+      const field = doc.createElement("label");
+      field.className = "rt-panel-field";
+      const label = doc.createElement("span");
+      label.className = "rt-panel-label";
+      label.textContent = "URL";
+      this.input = doc.createElement("input");
+      this.input.className = "rt-panel-input";
+      this.input.type = "text";
+      this.input.inputMode = "url";
+      this.input.autocomplete = "off";
+      this.input.spellcheck = false;
+      this.input.placeholder = "https://";
+      this.input.dataset.panelInitialFocus = "";
+      field.append(label, this.input);
+      const actions = doc.createElement("div");
+      actions.className = "rt-panel-actions";
+      this.removeButton = doc.createElement("button");
+      this.removeButton.type = "button";
+      this.removeButton.textContent = "Remove";
+      const cancel = doc.createElement("button");
+      cancel.type = "button";
+      cancel.textContent = "Cancel";
+      const apply = doc.createElement("button");
+      apply.type = "button";
+      apply.className = "rt-panel-primary";
+      apply.textContent = "Apply";
+      actions.append(this.removeButton, cancel, apply);
+      this.form.append(field, actions);
+      this.panel.element.append(title, this.form);
+      this._resolve = null;
+      apply.addEventListener("click", () => this._submit(this.input.value));
+      this.input.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter")
+          return;
+        event.preventDefault();
+        this._submit(this.input.value);
+      });
+      this.removeButton.addEventListener("click", () => this._submit(""));
+      cancel.addEventListener("click", () => this.panel.close("cancel", true));
+    }
+    get isOpen() {
+      return this.panel.isOpen;
+    }
+    request(anchor, { href, canRemove }) {
+      this.panel.close("reopen", false);
+      this._settle(null);
+      this.input.value = href;
+      this.removeButton.hidden = !canRemove;
+      const answer = new Promise((resolve) => {
+        this._resolve = resolve;
+      });
+      this.panel.open(anchor);
+      this.input.select();
+      return answer;
+    }
+    cancel() {
+      this.panel.close("cancel", false);
+      this._settle(null);
+    }
+    destroy() {
+      this._settle(null);
+      this.panel.destroy();
+    }
+    _submit(value) {
+      this.panel.close("submit", false);
+      this._settle(value);
+    }
+    _settle(value) {
+      const resolve = this._resolve;
+      this._resolve = null;
+      resolve?.(value);
+    }
+  }
+
+  // src/rich-text.js
+  init_panel();
 
   // node_modules/dompurify/dist/purify.es.mjs
   /*! @license DOMPurify 3.5.2 | (c) Cure53 and other contributors | Released under the Apache license 2.0 and Mozilla Public License 2.0 | github.com/cure53/DOMPurify/blob/3.5.2/LICENSE */
@@ -5400,7 +5715,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   ]);
   var INVISIBLE_TEXT = /^[​﻿]*$/;
   var BLOCK_BOUNDARY = /^(?:ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BR|DD|DIV|DL|DT|FIGURE|FOOTER|H[1-6]|HEADER|HR|LI|OL|P|PRE|SECTION|UL)$/;
-  var uid = 0;
+  var uid2 = 0;
 
   class RichText {
     constructor(source, options = {}) {
@@ -5443,6 +5758,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       this._stopSuggestionAutoUpdate = null;
       this._assistantAvailability = "pending";
       this._assistantExternal = false;
+      this._assistantContextFocusChecked = false;
       this._assistantModule = null;
       this._assistant = null;
       this._assistantAbort = null;
@@ -5450,7 +5766,9 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       this._assistantBusy = false;
       this._assistantPending = null;
       this._stopAssistantMenuUpdate = null;
-      this._stopAssistantPreviewUpdate = null;
+      this.linkPanel = null;
+      this.assistantPreviewPanel = null;
+      this.assistantInstructionPanel = null;
       this.assistantMenu = null;
       this.assistantPreview = null;
       this.shell = source.ownerDocument.createElement("div");
@@ -5541,7 +5859,9 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       this._assistantAbort?.abort();
       this._assistant?.destroy();
       this._stopAssistantMenuUpdate?.();
-      this._stopAssistantPreviewUpdate?.();
+      this.linkPanel?.destroy();
+      this.assistantInstructionPanel?.destroy();
+      this.assistantPreviewPanel?.destroy();
       this._controller.abort();
       this._contextController?.abort();
       this._sourceObserver?.disconnect();
@@ -5549,7 +5869,6 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       this.squire.destroy();
       this.suggestionPopup.remove();
       this.assistantMenu?.remove();
-      this.assistantPreview?.remove();
       this.shell.remove();
       for (const { label, id } of this._generatedLabelIds) {
         if (label.id === id)
@@ -5691,10 +6010,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
             this._onEditorKeydown(event);
           else if (inAssistantMenu)
             this._onAssistantMenuKeydown(event);
-          else if (inAssistantPreview && event.key === "Escape") {
-            event.preventDefault();
-            this._dismissAssistantPreview();
-          } else if (inToolbar)
+          else if (inToolbar)
             this._onToolbarKeydown(event);
           break;
         case "cut":
@@ -5710,8 +6026,9 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
             this._pasteLinkOverSelection(event);
           break;
         case "mousedown":
-          if (inToolbar && target instanceof Element && target.closest("button"))
+          if ((inToolbar || inAssistantMenu) && target instanceof Element && target.closest("button")) {
             event.preventDefault();
+          }
           break;
         case "click":
           if (inToolbar)
@@ -5742,7 +6059,10 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
             this._rememberToolbarButton(target);
           if (!inSurface)
             this._closeSuggestions();
-          this._scheduleAssistantContextCheck();
+          if (!this._assistantContextFocusChecked) {
+            this._assistantContextFocusChecked = true;
+            this._refreshWritingAssistantContext();
+          }
           break;
         }
         case "focusout":
@@ -5813,7 +6133,6 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       } else if (!this.shell.contains(target)) {
         this._closeSuggestions();
         this._closeAssistantMenu();
-        this._closeAssistantPreview();
       }
     }
     _buildToolbar() {
@@ -5822,6 +6141,14 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       const activeCommand = active instanceof HTMLButtonElement && this.toolbar.contains(active) ? active.dataset.command : null;
       const focusSession = this._focusSession;
       const focusValue = this._focusValue;
+      const anchoredPanels = [];
+      if (this.linkPanel?.panel.isOpen)
+        anchoredPanels.push([this.linkPanel.panel, "link"]);
+      if (this.assistantInstructionPanel?.panel.isOpen) {
+        anchoredPanels.push([this.assistantInstructionPanel.panel, "ai"]);
+      }
+      if (this.assistantPreviewPanel?.isOpen)
+        anchoredPanels.push([this.assistantPreviewPanel, "ai"]);
       this.toolbar.replaceChildren();
       const sections = toolbarSections(this.options.toolbar);
       for (const commands of sections.start) {
@@ -5845,6 +6172,13 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         this._updateToolbarState();
       else
         this._syncToolbarTabStops();
+      for (const [panel, command] of anchoredPanels) {
+        const anchor = [...this.toolbar.querySelectorAll("button[data-command]")].find((button) => button instanceof HTMLButtonElement && button.dataset.command === command && !button.disabled);
+        if (anchor instanceof HTMLButtonElement)
+          panel.reanchor(anchor);
+        else
+          panel.close("rebuild", false);
+      }
       if (!activeCommand)
         return;
       const replacement = [...this.toolbar.querySelectorAll("button[data-command]")].find((button) => button instanceof HTMLButtonElement && button.dataset.command === activeCommand && !button.disabled);
@@ -5914,7 +6248,6 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           return;
         this._assistant = new module.NativeWritingAssistant(language);
         this._refreshWritingAssistantContext();
-        this._scheduleAssistantContextCheck();
         if (this._assistantVisible())
           this._buildToolbar();
       } catch {
@@ -5939,23 +6272,13 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       this._closeAssistantPreview();
       this._buildToolbar();
     }
-    _scheduleAssistantContextCheck() {
-      if (this.options.writingAssistant !== "auto")
-        return;
-      for (const delay of [0, 250]) {
-        setTimeout(() => {
-          if (!this._disposed)
-            this._refreshWritingAssistantContext();
-        }, delay);
-      }
-    }
     _ensureAssistantUi() {
-      if (this.assistantMenu && this.assistantPreview)
+      if (this.assistantMenu && this.assistantPreviewPanel)
         return;
       const doc = this.source.ownerDocument;
       const menu = doc.createElement("div");
       menu.className = "rt-assistant-menu";
-      menu.id = `rt-assistant-menu-${++uid}`;
+      menu.id = `rt-assistant-menu-${++uid2}`;
       menu.setAttribute("role", "menu");
       menu.setAttribute("aria-label", "Writing assistant actions");
       menu.hidden = true;
@@ -5976,14 +6299,17 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         item.textContent = label;
         menu.append(item);
       }
-      const preview = doc.createElement("div");
-      preview.className = "rt-assistant-preview";
-      preview.id = `rt-assistant-preview-${++uid}`;
-      preview.setAttribute("role", "dialog");
-      preview.setAttribute("aria-label", "Writing assistant suggestion");
-      preview.hidden = true;
-      if ("showPopover" in preview)
-        preview.setAttribute("popover", "manual");
+      this.shell.append(menu);
+      const previewPanel = new AnchoredPanel({
+        document: doc,
+        parent: this.shell,
+        className: "rt-panel rt-assistant-preview",
+        label: "Writing assistant suggestion",
+        onClose: () => {
+          this._assistantPending = null;
+        }
+      });
+      const preview = previewPanel.element;
       const meta = doc.createElement("div");
       meta.className = "rt-assistant-meta";
       meta.dataset.assistantMeta = "";
@@ -5991,9 +6317,10 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       content.className = "rt-assistant-content";
       content.dataset.assistantContent = "";
       const actions = doc.createElement("div");
-      actions.className = "rt-assistant-actions";
+      actions.className = "rt-assistant-actions rt-panel-actions";
       const apply = doc.createElement("button");
       apply.type = "button";
+      apply.className = "rt-panel-primary";
       apply.dataset.assistantApply = "";
       apply.textContent = "Apply correction";
       const dismiss = doc.createElement("button");
@@ -6002,9 +6329,12 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       dismiss.textContent = "Dismiss";
       actions.append(apply, dismiss);
       preview.append(meta, content, actions);
-      this.shell.append(menu, preview);
+      const InstructionPanel = this._assistantModule?.WritingInstructionPanel;
+      if (InstructionPanel)
+        this.assistantInstructionPanel = new InstructionPanel(this.shell);
       this.assistantMenu = menu;
       this.assistantPreview = preview;
+      this.assistantPreviewPanel = previewPanel;
     }
     _assistantButton() {
       const button = this.toolbar.querySelector('[data-command="ai"]');
@@ -6019,6 +6349,9 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     _openAssistantMenu() {
       if (!this._assistantVisible() || this._assistantBusy || !this.editable)
         return;
+      this._cancelLinkRequest();
+      this._closeAssistantInstruction();
+      this._closeAssistantPreview();
       this._ensureAssistantUi();
       const menu = this.assistantMenu;
       const button = this._assistantButton();
@@ -6104,15 +6437,25 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       if (!this._disposed)
         this._updateToolbarState();
     }
+    _requestAssistantInstruction() {
+      this._ensureAssistantUi();
+      const button = this._assistantButton();
+      if (!this.assistantInstructionPanel || !button)
+        return Promise.resolve(null);
+      this._cancelLinkRequest();
+      this._closeAssistantPreview();
+      return this.assistantInstructionPanel.request(button);
+    }
     async _runAssistantAction(action) {
       if (!this._assistant || !this._assistantVisible() || !this.editable || this._assistantBusy)
         return;
       let customInstruction;
       if (action === "custom") {
-        customInstruction = this.source.ownerDocument.defaultView?.prompt("Custom writing instruction") ?? undefined;
-        if (!customInstruction?.trim())
+        customInstruction = await this._requestAssistantInstruction();
+        if (!customInstruction?.trim() || this._disposed || !this.editable)
           return;
       }
+      this._cancelLinkRequest();
       const html = this.source.value;
       if (!html.trim())
         return;
@@ -6169,34 +6512,13 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         meta.textContent = `${pending.action} · on your device`;
       if (content)
         content.replaceChildren(sanitizeToDOMFragment(pending.html, this.squire));
-      preview.hidden = false;
-      if (preview.hasAttribute("popover")) {
-        try {
-          if (!preview.matches(":popover-open"))
-            preview.showPopover();
-        } catch {}
-      }
-      reposition(button, preview, { placement: "bottom-end", distance: 4 });
-      this._stopAssistantPreviewUpdate?.();
-      this._stopAssistantPreviewUpdate = autoUpdate(button, preview, () => reposition(button, preview, { placement: "bottom-end", distance: 4 }));
-      const apply = preview.querySelector("[data-assistant-apply]");
-      if (apply instanceof HTMLButtonElement && this._focusSession)
-        apply.focus();
+      const active = this.source.ownerDocument.activeElement;
+      const focusPreview = Boolean(this._focusSession && active && (active === this.surface || this.toolbar.contains(active)));
+      this.assistantPreviewPanel?.open(button, { focus: focusPreview });
     }
     _closeAssistantPreview() {
-      const preview = this.assistantPreview;
       this._assistantPending = null;
-      this._stopAssistantPreviewUpdate?.();
-      this._stopAssistantPreviewUpdate = null;
-      if (!preview)
-        return;
-      if (preview.hasAttribute("popover")) {
-        try {
-          if (preview.matches(":popover-open"))
-            preview.hidePopover();
-        } catch {}
-      }
-      preview.hidden = true;
+      this.assistantPreviewPanel?.close("programmatic", false);
     }
     _applyAssistantPreview() {
       const pending = this._assistantPending;
@@ -6287,7 +6609,11 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           editor.hasFormat("BLOCKQUOTE") ? editor.removeQuote() : editor.increaseQuoteLevel();
           break;
         case "link":
-          await this._toggleLink();
+          if (this.linkPanel?.isOpen) {
+            this._cancelLinkRequest();
+            editor.focus();
+          } else
+            await this._toggleLink();
           return;
         case "undo":
           editor.undo();
@@ -6303,6 +6629,31 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       }
       editor.focus();
     }
+    _cancelLinkRequest() {
+      this._linkRequest += 1;
+      this.linkPanel?.cancel();
+    }
+    _ensureLinkPanel() {
+      if (!this.linkPanel)
+        this.linkPanel = new LinkPanel(this.shell);
+    }
+    _requestLinkWithPanel(href) {
+      const button = this.toolbar.querySelector('[data-command="link"]');
+      if (!(button instanceof HTMLButtonElement))
+        return Promise.resolve(null);
+      this._closeAssistantMenu();
+      this._closeAssistantInstruction();
+      this._closeAssistantPreview();
+      this._closeSuggestions();
+      this._ensureLinkPanel();
+      return this.linkPanel.request(button, {
+        href,
+        canRemove: Boolean(href)
+      });
+    }
+    _closeAssistantInstruction() {
+      this.assistantInstructionPanel?.cancel();
+    }
     async _toggleLink() {
       const editor = this.squire;
       const range = editor.getSelection().cloneRange();
@@ -6312,6 +6663,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       const href = link?.getAttribute("href") ?? "";
       const text = editor.getSelectedText();
       const request = ++this._linkRequest;
+      this.linkPanel?.cancel();
       let next;
       try {
         next = await this.options.requestLink({ href, text, richText: this });
@@ -6368,8 +6720,9 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     _setEditorHTML(html) {
       clearTimeout(this._resetTimer);
       this._resetPending = false;
-      this._linkRequest += 1;
+      this._cancelLinkRequest();
       this._cancelAssistantRequest();
+      this._closeAssistantInstruction();
       this._closeAssistantMenu();
       this._closeAssistantPreview();
       this._closeSuggestions();
@@ -6423,7 +6776,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       if (!labelledBy.length) {
         for (const label of source.labels ?? []) {
           if (!label.id) {
-            const id = `rt-label-${++uid}`;
+            const id = `rt-label-${++uid2}`;
             label.id = id;
             this._generatedLabelIds.push({ label, id });
           }
@@ -6452,8 +6805,9 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       this.shell.toggleAttribute("data-disabled", disabled);
       this.shell.toggleAttribute("data-readonly", this.source.readOnly);
       if (!this.editable) {
-        this._linkRequest += 1;
+        this._cancelLinkRequest();
         this._cancelAssistantRequest();
+        this._closeAssistantInstruction();
         this._closeAssistantMenu();
         this._closeAssistantPreview();
         this._closeSuggestions();
@@ -6501,7 +6855,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       const doc = this.source.ownerDocument;
       const popup = doc.createElement("div");
       popup.className = "rt-suggestions";
-      popup.id = `rt-suggestions-${++uid}`;
+      popup.id = `rt-suggestions-${++uid2}`;
       popup.setAttribute("role", "listbox");
       popup.setAttribute("aria-label", this.options.suggestionsLabel);
       popup.hidden = true;
@@ -6825,8 +7179,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       }
     }
   }
-  function defaultLinkRequest({ href }) {
-    return window.prompt("Link URL", href || "https://");
+  function defaultLinkRequest({ href, richText }) {
+    return richText._requestLinkWithPanel(href);
   }
   function suggestionLabel(provider, item) {
     return String(provider.getLabel?.(item) ?? item?.label ?? item?.name ?? item ?? "");
