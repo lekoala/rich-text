@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Replace Unicode toolbar glyphs with embedded Tabler SVG icons rendered at a consistent size in `currentColor`;
   `buttons.content` remains the customization seam.
