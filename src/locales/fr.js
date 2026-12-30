@@ -18,5 +18,6 @@ export default {
   activationDescription:
     "Votre navigateur prend en charge l’IA locale. Un téléchargement unique du modèle est nécessaire pour activer l’assistance rédactionnelle.",
   activationEnable: "Activer l’IA",
+  activationClose: "Fermer",
   activationProgress: "Téléchargement du modèle linguistique… {percent}%",
 };

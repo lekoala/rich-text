@@ -284,8 +284,8 @@ Available tags: `ar`, `de`, `en`, `es`, `fr`, `hi`, `id`, `it`, `ja`, `ko`, `nl`
 For custom wording, pass only the keys to override (or spread a locale before overriding it). Available keys are
 `menuLabel`, `proofread`, `rewrite`, `shorten`, `expand`, `customInstruction`, `instructionTitle`,
 `instructionPlaceholder`, `instructionCancel`, `instructionGenerate`, `previewLabel`, `previewApply`,
-`previewDismiss`, `previewMeta`, `activationTitle`, `activationDescription`, `activationEnable` and
-`activationProgress`:
+`previewDismiss`, `previewMeta`, `activationTitle`, `activationDescription`, `activationEnable`, `activationClose`
+and `activationProgress`:
 
 ```js
 writingAssistantLabels: {
@@ -297,10 +297,11 @@ writingAssistantLabels: {
 The button is not rendered when `LanguageModel.availability()` is `unavailable`. The other standard states are
 handled explicitly: `downloadable` opens an activation panel instead of the writing menu, `downloading` follows the
 model download with `downloadprogress`, and `available` opens the writing menu directly. Starting activation requires
-the explicit Enable AI action; closing the activation panel or typing in the editor does not cancel the download.
-Only the panel's Cancel action requests cancellation. No editor text is sent to the model merely by rendering,
-activating or opening the menu: choosing Proofread, Rewrite, Shorten, Expand or entering a custom instruction is the
-explicit user action. The component itself makes no application network call and has no provider/key configuration.
+the explicit Enable AI action. While the download runs, the panel's Close action only hides it and the download
+continues in the background; closing the activation panel or typing in the editor does not cancel it. No editor text
+is sent to the model merely by rendering, activating or opening the menu: choosing Proofread, Rewrite, Shorten,
+Expand or entering a custom instruction is the explicit user action. The component itself makes no application
+network call and has no provider/key configuration.
 
 While a request is running, the assistant button is disabled, shows a spinner and exposes `aria-busy`. The returned
 fragment is shown in a preview before it is applied, passes through the same mandatory sanitizer as editor HTML,

@@ -1412,16 +1412,23 @@ test.describe("writing assistant", () => {
 
     const assistant = page.getByRole("button", { name: "Writing assistant" });
     await expect(assistant).toHaveAttribute("aria-haspopup", "dialog");
+    await expect(assistant).toHaveAttribute("aria-expanded", "false");
     await assistant.click();
     const panel = page.locator(".rt-activation-panel");
     await expect(panel).toBeVisible();
+    await expect(assistant).toHaveAttribute("aria-expanded", "true");
+    await expect(assistant).toHaveAttribute("aria-controls", await panel.getAttribute("id"));
+    await page.evaluate(() => window.rt._buildToolbar());
+    await expect(assistant).toHaveAttribute("aria-expanded", "true");
+    await expect(assistant).toHaveAttribute("aria-controls", await panel.getAttribute("id"));
     await expect(panel).toContainText(
       "Your browser supports local AI. A one-time model download is required to enable writing assistance.",
     );
+    await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Enable AI" })).toBeFocused();
     await page.getByRole("button", { name: "Enable AI" }).click();
     await expect(panel.locator("progress")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Close" })).toBeFocused();
     expect(await page.evaluate(() => window.createCalls)).toBe(1);
 
     await page.evaluate(() => window.downloadProgress({ loaded: 0.4 }));
@@ -1434,17 +1441,21 @@ test.describe("writing assistant", () => {
 
     await page.evaluate(() => window.finishActivation());
     await expect(panel).toBeHidden();
-    await expect(page.locator(".rt-assistant-menu")).toBeVisible();
+    await expect(page.locator(".rt-assistant-menu")).toBeHidden();
     await expect(assistant).toHaveAttribute("aria-haspopup", "menu");
+    await expect(assistant).toHaveAttribute("aria-expanded", "false");
     expect(await page.evaluate(() => window.activationSessionDestroyed)).toBe(true);
 
+    await assistant.click();
+    await expect(page.locator(".rt-assistant-menu")).toBeVisible();
+    await expect(assistant).toHaveAttribute("aria-expanded", "true");
     await page.getByRole("menuitem", { name: "Proofread" }).click();
     await expect(page.locator(".rt-assistant-preview")).toBeVisible();
     await expect(page.locator(".rt-assistant-content")).toHaveText("Corrected");
     expect(await page.evaluate(() => window.createCalls)).toBe(2);
   });
 
-  test("follows and explicitly cancels a downloading model", async ({ page }) => {
+  test("closing a downloading model does not cancel it", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {
       window.createCalls = 0;
@@ -1458,10 +1469,10 @@ test.describe("writing assistant", () => {
               if (type === "downloadprogress") window.downloadProgress = listener;
             },
           });
-          return new Promise((_, reject) => {
+          return new Promise((resolve) => {
+            window.finishActivation = () => resolve({ prompt: async () => "<p>Done</p>", destroy() {} });
             options.signal?.addEventListener("abort", () => {
               window.activationAborted = true;
-              reject(new DOMException("The operation was aborted.", "AbortError"));
             });
           });
         },
@@ -1475,21 +1486,31 @@ test.describe("writing assistant", () => {
     await expect(panel).toBeVisible();
     await expect(panel.locator("progress")).toBeVisible();
     await expect(page.getByRole("button", { name: "Enable AI" })).toBeHidden();
-    await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Close" })).toBeFocused();
+    await expect(assistant).toHaveAttribute("aria-expanded", "true");
     expect(await page.evaluate(() => window.createCalls)).toBe(1);
 
     await page.evaluate(() => window.downloadProgress({ loaded: 0.65 }));
     await expect(panel.locator(".rt-activation-status")).toHaveText("Downloading the language model… 65%");
-    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Close" }).click();
     await expect(panel).toBeHidden();
-    await expect.poll(() => page.evaluate(() => window.activationAborted)).toBe(true);
+    await expect(assistant).toHaveAttribute("aria-expanded", "false");
+    expect(await page.evaluate(() => window.activationAborted)).toBe(false);
+
+    await assistant.click();
+    await expect(panel).toBeVisible();
+    await expect(page.getByRole("button", { name: "Close" })).toBeFocused();
+    await page.evaluate(() => window.finishActivation());
+    await expect(panel).toBeHidden();
+    await expect(page.locator(".rt-assistant-menu")).toBeVisible();
+    await expect(assistant).toHaveAttribute("aria-haspopup", "menu");
+    await expect(assistant).toHaveAttribute("aria-expanded", "true");
     await expect
       .poll(() =>
         page.evaluate(() => window.events.filter((type) => type === "richtext:assistanterror").length),
       )
       .toBe(0);
-    await expect(assistant).toBeVisible();
-    await expect(assistant).toHaveAttribute("aria-haspopup", "dialog");
+    expect(await page.evaluate(() => window.activationAborted)).toBe(false);
   });
 
   test("reports an activation failure and restores the enable action", async ({ page }) => {

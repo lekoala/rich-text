@@ -17,6 +17,7 @@ declare const _default: {
     activationTitle: string;
     activationDescription: string;
     activationEnable: string;
+    activationClose: string;
     activationProgress: string;
 };
 export default _default;

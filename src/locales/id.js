@@ -18,5 +18,6 @@ export default {
   activationDescription:
     "Peramban Anda mendukung AI lokal. Model perlu diunduh satu kali untuk mengaktifkan bantuan penulisan.",
   activationEnable: "Aktifkan AI",
+  activationClose: "Tutup",
   activationProgress: "Mengunduh model bahasa… {percent}%",
 };

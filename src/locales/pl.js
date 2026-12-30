@@ -18,5 +18,6 @@ export default {
   activationDescription:
     "Twoja przeglądarka obsługuje lokalną sztuczną inteligencję. Aby włączyć pomoc w pisaniu, wymagane jest jednorazowe pobranie modelu.",
   activationEnable: "Włącz AI",
+  activationClose: "Zamknij",
   activationProgress: "Pobieranie modelu językowego… {percent}%",
 };

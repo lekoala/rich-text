@@ -17,5 +17,6 @@ export default {
   activationTitle: "写作助手",
   activationDescription: "您的浏览器支持本地 AI。启用写作辅助前需要下载一次模型。",
   activationEnable: "启用 AI",
+  activationClose: "",
   activationProgress: "正在下载语言模型… {percent}%",
 };

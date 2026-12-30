@@ -43,6 +43,7 @@ const assistantLabels: WritingAssistantLabels = {
   activationTitle: "Writing assistant",
   activationDescription: "A model download is required.",
   activationEnable: "Enable AI",
+  activationClose: "Close",
   activationProgress: "Downloading… {percent}%",
 };
 void assistantLabels;

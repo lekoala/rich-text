@@ -18,5 +18,6 @@ export default {
   activationDescription:
     "Je browser ondersteunt lokale AI. Er is een eenmalige modeldownload nodig om schrijfassistentie in te schakelen.",
   activationEnable: "AI inschakelen",
+  activationClose: "Sluiten",
   activationProgress: "Het taalmodel wordt gedownload… {percent}%",
 };

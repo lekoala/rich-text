@@ -18,5 +18,6 @@ export default {
   activationDescription:
     "O seu navegador suporta IA local. É necessário transferir o modelo uma vez para ativar a assistência de escrita.",
   activationEnable: "Ativar IA",
+  activationClose: "Fechar",
   activationProgress: "A transferir o modelo de idioma… {percent}%",
 };

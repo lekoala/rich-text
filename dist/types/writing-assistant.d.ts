@@ -41,6 +41,10 @@ export type WritingAssistantLabels = {
      */
     activationEnable: string;
     /**
+     * Action closing the activation panel while download continues.
+     */
+    activationClose: string;
+    /**
      * Download progress template; `{percent}` is replaced by a whole number.
      */
     activationProgress: string;

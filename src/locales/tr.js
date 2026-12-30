@@ -18,5 +18,6 @@ export default {
   activationDescription:
     "Tarayıcınız yerel yapay zekayı destekliyor. Yazma yardımını etkinleştirmek için modelin bir kez indirilmesi gerekiyor.",
   activationEnable: "Yapay zekayı etkinleştir",
+  activationClose: "Kapat",
   activationProgress: "Dil modeli indiriliyor… {percent}%",
 };

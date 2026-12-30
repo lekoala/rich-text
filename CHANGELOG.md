@@ -15,7 +15,7 @@
   actions and preview metadata through `writingAssistantLabels`, with opt-in dictionaries under
   `@lekoala/rich-text/locales/*`.
 - Handle the four Prompt API availability states: `downloadable` and `downloading` expose an explicit activation
-  panel with progress and cancellation, while editing or closing the panel does not cancel model activation.
+  panel with progress, while editing or closing the panel does not cancel model activation.
 - Keep preview metadata neutral by default and document the optional Prompt API polyfill, including a GitHub Pages
   Transformers.js demo loaded only on demand.
 

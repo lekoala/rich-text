@@ -18,5 +18,6 @@ export default {
   activationDescription:
     "Ihr Browser unterstützt lokale KI. Zum Aktivieren der Schreibhilfe ist ein einmaliger Modell-Download erforderlich.",
   activationEnable: "KI aktivieren",
+  activationClose: "Schließen",
   activationProgress: "Das Sprachmodell wird heruntergeladen… {percent}%",
 };

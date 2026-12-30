@@ -18,5 +18,6 @@ export default {
   activationDescription:
     "Il tuo browser supporta l’IA locale. Per attivare l’assistenza alla scrittura è necessario scaricare il modello una sola volta.",
   activationEnable: "Attiva IA",
+  activationClose: "Chiudi",
   activationProgress: "Download del modello linguistico… {percent}%",
 };

@@ -35,6 +35,7 @@ const INSTRUCTIONS = {
  * @property {string} activationTitle Activation panel title.
  * @property {string} activationDescription Explanation shown before enabling a downloadable model.
  * @property {string} activationEnable Action starting model activation.
+ * @property {string} activationClose Action closing the activation panel while download continues.
  * @property {string} activationProgress Download progress template; `{percent}` is replaced by a whole number.
  */
 
@@ -58,6 +59,7 @@ const DEFAULT_LABELS = Object.freeze({
   activationDescription:
     "Your browser supports local AI. A one-time model download is required to enable writing assistance.",
   activationEnable: "Enable AI",
+  activationClose: "Close",
   activationProgress: "Downloading the language model… {percent}%",
 });
 
@@ -395,9 +397,9 @@ class WritingActivationPanel {
   /**
    * @param {HTMLElement} parent
    * @param {WritingAssistantLabels} labels
-   * @param {{ onEnable: () => void, onCancel: () => void }} callbacks
+   * @param {{ onEnable: () => void, onClose?: (reason: string) => void }} callbacks
    */
-  constructor(parent, labels, { onEnable, onCancel }) {
+  constructor(parent, labels, { onEnable, onClose }) {
     const doc = parent.ownerDocument;
     this.labels = labels;
     this.panel = new AnchoredPanel({
@@ -405,6 +407,7 @@ class WritingActivationPanel {
       parent,
       className: "rt-panel rt-activation-panel",
       label: labels.activationTitle,
+      onClose,
     });
 
     const title = doc.createElement("div");
@@ -427,21 +430,20 @@ class WritingActivationPanel {
 
     const actions = doc.createElement("div");
     actions.className = "rt-panel-actions";
-    const cancel = doc.createElement("button");
-    cancel.type = "button";
-    cancel.textContent = labels.instructionCancel;
-    this.cancel = cancel;
+    const dismiss = doc.createElement("button");
+    dismiss.type = "button";
+    dismiss.textContent = labels.instructionCancel;
+    this.dismiss = dismiss;
     this.enable = doc.createElement("button");
     this.enable.type = "button";
     this.enable.className = "rt-panel-primary";
     this.enable.textContent = labels.activationEnable;
     this.enable.dataset.panelInitialFocus = "";
-    actions.append(cancel, this.enable);
+    actions.append(dismiss, this.enable);
     this.panel.element.append(title, description, this.progressWrap, actions);
 
-    cancel.addEventListener("click", () => {
-      this.panel.close("cancel", false);
-      onCancel();
+    dismiss.addEventListener("click", () => {
+      this.panel.close("dismiss", false);
     });
     this.enable.addEventListener("click", onEnable);
   }
@@ -463,14 +465,15 @@ class WritingActivationPanel {
   setState(downloading, percent) {
     const enableHadFocus = this.panel.element.ownerDocument.activeElement === this.enable;
     this.enable.hidden = downloading;
+    this.dismiss.textContent = downloading ? this.labels.activationClose : this.labels.instructionCancel;
     if (downloading) {
       this.enable.removeAttribute("data-panel-initial-focus");
-      this.cancel.dataset.panelInitialFocus = "";
+      this.dismiss.dataset.panelInitialFocus = "";
     } else {
-      this.cancel.removeAttribute("data-panel-initial-focus");
+      this.dismiss.removeAttribute("data-panel-initial-focus");
       this.enable.dataset.panelInitialFocus = "";
     }
-    if (enableHadFocus) this.cancel.focus();
+    if (enableHadFocus) this.dismiss.focus();
     this.progressWrap.hidden = !downloading;
     if (!downloading) return;
     if (percent == null) {
@@ -544,6 +547,8 @@ export class WritingAssistant {
   #instructionPanel = null;
   /** @type {WritingActivationPanel | null} */
   #activationPanel = null;
+  /** @type {HTMLButtonElement | null} */
+  #activationAnchor = null;
   /** @type {AbortController | null} */
   #activationAbort = null;
   #activating = false;
@@ -645,8 +650,15 @@ export class WritingAssistant {
   /** @param {HTMLButtonElement | null} anchor */
   reanchor(anchor) {
     if (this.#activationPanel?.panel.isOpen) {
-      if (anchor) this.#activationPanel.panel.reanchor(anchor);
-      else this.#activationPanel.panel.close("rebuild", false);
+      if (anchor) {
+        if (this.#activationAnchor !== anchor) this.#activationAnchor?.setAttribute("aria-expanded", "false");
+        this.#activationAnchor = anchor;
+        anchor.setAttribute("aria-controls", this.#activationPanel.panel.element.id);
+        anchor.setAttribute("aria-expanded", "true");
+        this.#activationPanel.panel.reanchor(anchor);
+      } else {
+        this.#activationPanel.panel.close("rebuild", false);
+      }
     }
     if (this.#instructionPanel?.panel.isOpen) {
       if (anchor) this.#instructionPanel.panel.reanchor(anchor);
@@ -810,7 +822,10 @@ export class WritingAssistant {
     this.#instructionPanel = new WritingInstructionPanel(this.#host.shell, this.#labels);
     this.#activationPanel = new WritingActivationPanel(this.#host.shell, this.#labels, {
       onEnable: () => this.#startActivation(),
-      onCancel: () => this.#cancelActivation(),
+      onClose: () => {
+        this.#activationAnchor?.setAttribute("aria-expanded", "false");
+        this.#activationAnchor = null;
+      },
     });
     this.#menuPanel = menuPanel;
     this.#menu = menu;
@@ -850,6 +865,9 @@ export class WritingAssistant {
     const anchor = this.#anchor();
     if (!this.#activationPanel || !anchor) return;
     const start = this.#availability === "downloading" && !this.#activating;
+    this.#activationAnchor = anchor;
+    anchor.setAttribute("aria-controls", this.#activationPanel.panel.element.id);
+    anchor.setAttribute("aria-expanded", "true");
     this.#activationPanel.open(anchor, this.#activating || start, this.#activationProgress);
     if (start) this.#startActivation();
   }
@@ -878,15 +896,19 @@ export class WritingAssistant {
       }, controller.signal)
       .then(
         () => {
-          if (this.#disposed || controller.signal.aborted) return;
-          const reopen = Boolean(this.#activationPanel?.panel.isOpen);
+          if (this.#disposed) return;
+          const panel = this.#activationPanel?.panel;
+          const active = this.#doc().activeElement;
+          const reopen = Boolean(panel?.isOpen);
+          const focusInPanel = Boolean(reopen && active && panel?.contains(active));
+          const aborted = controller.signal.aborted;
           this.#activating = false;
           this.#activationAbort = null;
           this.#activationProgress = null;
           this.#availability = "available";
           if (reopen) this.#closeActivation();
           this.#host.rebuildToolbar();
-          if (reopen && this.visible && this.#host.editable()) this.#openMenu();
+          if (!aborted && focusInPanel && this.visible && this.#host.editable()) this.#openMenu();
         },
         (error) => {
           if (this.#disposed) return;
@@ -898,10 +920,6 @@ export class WritingAssistant {
           if (!controller.signal.aborted) this.#host.reportError("activate", error);
         },
       );
-  }
-
-  #cancelActivation() {
-    this.#activationAbort?.abort();
   }
 
   /** @param {KeyboardEvent} event */

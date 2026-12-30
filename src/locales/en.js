@@ -18,5 +18,6 @@ export default {
   activationDescription:
     "Your browser supports local AI. A one-time model download is required to enable writing assistance.",
   activationEnable: "Enable AI",
+  activationClose: "Close",
   activationProgress: "Downloading the language model… {percent}%",
 };

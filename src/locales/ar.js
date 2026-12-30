@@ -18,5 +18,6 @@ export default {
   activationDescription:
     "يدعم متصفحك الذكاء الاصطناعي المحلي. يلزم تنزيل النموذج مرة واحدة لتمكين مساعدة الكتابة.",
   activationEnable: "تمكين الذكاء الاصطناعي",
+  activationClose: "إغلاق",
   activationProgress: "جارٍ تنزيل نموذج اللغة… {percent}%",
 };

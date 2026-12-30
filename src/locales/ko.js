@@ -18,5 +18,6 @@ export default {
   activationDescription:
     "이 브라우저는 로컬 AI를 지원합니다. 글쓰기 지원을 사용하려면 모델을 한 번 다운로드해야 합니다.",
   activationEnable: "AI 사용",
+  activationClose: "닫기",
   activationProgress: "언어 모델 다운로드 중… {percent}%",
 };
