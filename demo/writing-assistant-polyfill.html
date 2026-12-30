@@ -23,10 +23,15 @@
       This optional demo loads the
       <a href="https://github.com/GoogleChromeLabs/web-ai-demos/tree/main/prompt-api-polyfill">Prompt API polyfill</a>
       only when requested and forces it even when the browser exposes a native <code>LanguageModel</code>.
-      Transformers.js downloads its model once from Hugging Face, then executes it locally in the browser through
-      WebGPU when available or WASM otherwise.
+      Transformers.js downloads its model from Hugging Face and may cache it for later use, without any retention
+      guarantee, then executes it locally in the browser through WebGPU when available or WASM otherwise.
     </p>
-    <p class="note">No cloud AI key is used. Loading third-party JavaScript and the model can take time and bandwidth.</p>
+    <p class="note">
+      No cloud AI key is used. Loading third-party JavaScript and the model can take time and bandwidth. With the
+      <a href="https://github.com/web-ai-community/cross-origin-storage-extension">Cross-Origin Storage extension</a>
+      installed, the current Transformers.js backend can reuse identical model files across origins when those exact
+      hashes pass the extension's Public Hash List gate.
+    </p>
     <p><button id="load-polyfill" type="button">Load the local Transformers.js backend</button></p>
     <p id="status" role="status">The polyfill has not been loaded.</p>
     <rich-text id="editor" toolbar="bold italic | bullet-list ordered-list | link blockquote || undo redo | ai" lang="fr">

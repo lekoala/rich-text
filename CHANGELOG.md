@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Replace Unicode toolbar glyphs with embedded Tabler SVG icons rendered at a consistent size in `currentColor`;
   `buttons.content` remains the customization seam.
@@ -18,6 +18,8 @@
   panel with progress, while editing or closing the panel does not cancel model activation.
 - Keep preview metadata neutral by default and document the optional Prompt API polyfill, including a GitHub Pages
   Transformers.js demo loaded only on demand.
+- Document external `LanguageModel` implementations: Cross-Origin Storage for shared model files, Chrome extensions
+  exposing the standard API, and the experimental built-in-AI browser for iOS/iPadOS.
 
 ## 0.3.0
 
