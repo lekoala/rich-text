@@ -18,6 +18,6 @@ export default {
   activationDescription:
     "お使いのブラウザはローカル AI に対応しています。入力支援を有効にするには、モデルを一度ダウンロードする必要があります。",
   activationEnable: "AI を有効化",
-  activationClose: "",
+  activationClose: "閴じる",
   activationProgress: "言語モデルをダウンロード中… {percent}%",
 };

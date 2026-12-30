@@ -18,6 +18,6 @@ export default {
   activationDescription:
     "Ваш браузер поддерживает локальный ИИ. Для включения помощи при письме требуется однократная загрузка модели.",
   activationEnable: "Включить ИИ",
-  activationClose: "",
+  activationClose: "Закрыть",
   activationProgress: "Загрузка языковой модели… {percent}%",
 };
