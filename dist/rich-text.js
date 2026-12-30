@@ -81,7 +81,7 @@
       if (!template.content.firstElementChild)
         throw new Error("The writing assistant did not return an HTML fragment.");
       for (const node of template.content.childNodes) {
-        if (node.nodeType === Node.COMMENT_NODE || node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) {
+        if (node.nodeType === Node.COMMENT_NODE) {
           throw new Error("The writing assistant returned text outside the HTML fragment.");
         }
       }
@@ -5810,6 +5810,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       const doc = this.source.ownerDocument;
       const active = doc.activeElement;
       const activeCommand = active instanceof HTMLButtonElement && this.toolbar.contains(active) ? active.dataset.command : null;
+      const focusSession = this._focusSession;
+      const focusValue = this._focusValue;
       this.toolbar.replaceChildren();
       const sections = toolbarSections(this.options.toolbar);
       for (const commands of sections.start) {
@@ -5840,6 +5842,10 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       if (fallback) {
         fallback.focus();
         this._syncToolbarTabStops(fallback);
+        if (focusSession) {
+          this._focusSession = true;
+          this._focusValue = focusValue;
+        }
       } else {
         this.squire?.focus();
       }
