@@ -1118,6 +1118,39 @@ test.describe("writing assistant", () => {
     );
   });
 
+  test("keeps preview actions visible in a short viewport", async ({ page }) => {
+    await page.setViewportSize({ width: 500, height: 180 });
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({
+          prompt: async () => Array.from({ length: 20 }, (_, index) => `<p>Corrected ${index}</p>`).join(""),
+          destroy() {},
+        }),
+      };
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+    });
+
+    await page.getByRole("button", { name: "Writing assistant" }).click();
+    await page.getByRole("menuitem", { name: "Proofread" }).click();
+    const preview = page.locator(".rt-assistant-preview");
+    await expect(preview).toBeVisible();
+    const metrics = await page.evaluate(() => {
+      const preview = document.querySelector(".rt-assistant-preview").getBoundingClientRect();
+      const apply = document.querySelector("[data-assistant-apply]").getBoundingClientRect();
+      return {
+        innerHeight,
+        previewTop: preview.top,
+        previewBottom: preview.bottom,
+        applyBottom: apply.bottom,
+      };
+    });
+    expect(metrics.previewTop).toBeGreaterThanOrEqual(0);
+    expect(metrics.previewBottom).toBeLessThanOrEqual(metrics.innerHeight + 1);
+    expect(metrics.applyBottom).toBeLessThanOrEqual(metrics.previewBottom + 1);
+  });
+
   test("replaces container blocks instead of nesting the correction inside them", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {

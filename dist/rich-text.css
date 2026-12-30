@@ -239,7 +239,12 @@ rich-text {
 }
 
 .rt-assistant-preview {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   inline-size: min(28rem, calc(100vw - 2rem));
+  max-block-size: var(--available-height, 100dvh);
+  overflow: auto;
   padding: 0.75rem;
 }
 
@@ -250,6 +255,7 @@ rich-text {
 }
 
 .rt-assistant-content {
+  min-block-size: 0;
   max-block-size: min(14rem, var(--available-height, 14rem));
   overflow: auto;
   padding: 0.5rem;
