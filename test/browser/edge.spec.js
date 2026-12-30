@@ -987,7 +987,42 @@ test.describe("toolbar", () => {
     const italicContent = page.getByRole("button", { name: "Italique" }).locator("> .rt-button-content");
     await expect(italicContent).toHaveCount(1);
     await expect(italicContent.locator("svg circle")).toHaveCount(1);
-    await expect(page.getByRole("button", { name: "Undo" })).toHaveText("↶");
+    await expect(page.getByRole("button", { name: "Undo" }).locator("svg.rt-icon")).toHaveCount(1);
+  });
+
+  test("renders embedded icons at a consistent size", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => mount());
+
+    for (const command of [
+      "bold",
+      "italic",
+      "bullet-list",
+      "ordered-list",
+      "link",
+      "blockquote",
+      "undo",
+      "redo",
+    ]) {
+      const icon = page.locator(`[data-command="${command}"] > .rt-button-content > svg.rt-icon`);
+      await expect(icon).toHaveCount(1);
+      await expect(icon).toHaveAttribute("aria-hidden", "true");
+      expect(await icon.locator("path").count()).toBeGreaterThan(0);
+    }
+
+    const metrics = await page.locator('[data-command="bold"] svg.rt-icon').evaluate((icon) => {
+      const style = getComputedStyle(icon);
+      return {
+        width: Number.parseFloat(style.width),
+        height: Number.parseFloat(style.height),
+        stroke: style.stroke,
+        strokeWidth: Number.parseFloat(style.strokeWidth),
+      };
+    });
+    expect(metrics.width).toBe(18);
+    expect(metrics.height).toBe(18);
+    expect(metrics.stroke).not.toBe("none");
+    expect(metrics.strokeWidth).toBe(2);
   });
 
   test("clicking a button keeps focus and selection in the editor", async ({ page }) => {
@@ -1227,6 +1262,7 @@ test.describe("writing assistant", () => {
     });
 
     const button = page.getByRole("button", { name: "Writing assistant" });
+    await expect(button.locator("svg.rt-icon")).toHaveCount(1);
     await button.click();
     const menu = page.locator(".rt-assistant-menu");
     await expect(menu).toBeVisible();

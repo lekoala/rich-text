@@ -219,8 +219,9 @@ own group order and keyboard order:
 <rich-text toolbar="bold italic | bullet-list ordered-list || undo redo">…</rich-text>
 ```
 
-Labels and visible content are per-command overrides. A string `content` is rendered as text; a function returns
-a Node (an icon), never an HTML string:
+Default commands use embedded SVG icons (Tabler geometry, rendered in `currentColor`). Labels and visible content
+are per-command overrides. A string `content` is rendered as text; a function returns a Node (an icon), never an
+HTML string:
 
 ```js
 box.options = {

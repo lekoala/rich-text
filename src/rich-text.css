@@ -139,6 +139,12 @@ rich-text {
   justify-content: center;
 }
 
+.rt-icon {
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+
 .rt-button.rt-loading {
   position: relative;
 }
