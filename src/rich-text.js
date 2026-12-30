@@ -188,6 +188,7 @@ export class RichText {
     this._stopSuggestionAutoUpdate = null;
     this._assistantAvailability = "pending";
     this._assistantExternal = false;
+    this._assistantContextFocusChecked = false;
     /** @type {typeof import("./writing-assistant.js") | null} */
     this._assistantModule = null;
     /** @type {import("./writing-assistant.js").NativeWritingAssistant | null} */
@@ -542,7 +543,10 @@ export class RichText {
         }
         if (inToolbar) this._rememberToolbarButton(target);
         if (!inSurface) this._closeSuggestions();
-        this._scheduleAssistantContextCheck();
+        if (!this._assistantContextFocusChecked) {
+          this._assistantContextFocusChecked = true;
+          this._refreshWritingAssistantContext();
+        }
         break;
       }
       case "focusout":
@@ -726,7 +730,6 @@ export class RichText {
       if (!available) return;
       this._assistant = new module.NativeWritingAssistant(language);
       this._refreshWritingAssistantContext();
-      this._scheduleAssistantContextCheck();
       if (this._assistantVisible()) this._buildToolbar();
     } catch {
       if (!this._disposed) this._assistantAvailability = "unavailable";
@@ -748,15 +751,6 @@ export class RichText {
     this._closeAssistantMenu();
     this._closeAssistantPreview();
     this._buildToolbar();
-  }
-
-  _scheduleAssistantContextCheck() {
-    if (this.options.writingAssistant !== "auto") return;
-    for (const delay of [0, 250]) {
-      setTimeout(() => {
-        if (!this._disposed) this._refreshWritingAssistantContext();
-      }, delay);
-    }
   }
 
   _ensureAssistantUi() {
