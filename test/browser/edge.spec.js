@@ -1375,6 +1375,7 @@ test.describe("writing assistant", () => {
   });
 
   test("activates a downloadable model independently from editor input", async ({ page }) => {
+    test.setTimeout(15_000);
     await open(page);
     await page.evaluate(() => {
       let activation = false;
@@ -1418,9 +1419,6 @@ test.describe("writing assistant", () => {
     await expect(panel).toBeVisible();
     await expect(assistant).toHaveAttribute("aria-expanded", "true");
     await expect(assistant).toHaveAttribute("aria-controls", await panel.getAttribute("id"));
-    await page.evaluate(() => window.rt._buildToolbar());
-    await expect(assistant).toHaveAttribute("aria-expanded", "true");
-    await expect(assistant).toHaveAttribute("aria-controls", await panel.getAttribute("id"));
     await expect(panel).toContainText(
       "Your browser supports local AI. A one-time model download is required to enable writing assistance.",
     );
@@ -1455,7 +1453,36 @@ test.describe("writing assistant", () => {
     expect(await page.evaluate(() => window.createCalls)).toBe(2);
   });
 
+  test("keeps activation dialog aria state through toolbar reanchoring", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "downloadable",
+        create: async () => ({ prompt: async () => "<p>Done</p>", destroy() {} }),
+      };
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+    });
+
+    const assistant = page.getByRole("button", { name: "Writing assistant" });
+    await expect(assistant).toHaveAttribute("aria-expanded", "false");
+    await assistant.click();
+    const panel = page.locator(".rt-activation-panel");
+    await expect(panel).toBeVisible();
+    await expect(assistant).toHaveAttribute("aria-expanded", "true");
+    await expect(assistant).toHaveAttribute("aria-controls", await panel.getAttribute("id"));
+
+    await page.evaluate(() => window.rt._buildToolbar());
+    await expect(panel).toBeVisible();
+    await expect(assistant).toHaveAttribute("aria-expanded", "true");
+    await expect(assistant).toHaveAttribute("aria-controls", await panel.getAttribute("id"));
+
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(panel).toBeHidden();
+    await expect(assistant).toHaveAttribute("aria-expanded", "false");
+  });
+
   test("closing a downloading model does not cancel it", async ({ page }) => {
+    test.setTimeout(15_000);
     await open(page);
     await page.evaluate(() => {
       window.createCalls = 0;
