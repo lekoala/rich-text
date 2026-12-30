@@ -44,6 +44,10 @@
       "types": "./dist/types/define.d.ts",
       "import": "./src/define.js"
     },
+    "./locales/*": {
+      "types": "./dist/types/locales/*.d.ts",
+      "import": "./src/locales/*.js"
+    },
     "./rich-text.css": "./src/rich-text.css",
     "./standalone": "./dist/rich-text.standalone.min.js",
     "./dist/rich-text.js": "./dist/rich-text.js",

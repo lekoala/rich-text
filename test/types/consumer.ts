@@ -7,6 +7,7 @@ import {
   type RichTextOptions,
   type WritingAssistantLabels,
 } from "@lekoala/rich-text";
+import frenchAssistantLabels from "@lekoala/rich-text/locales/fr";
 
 const textarea = document.createElement("textarea");
 const options: RichTextOptions = {
@@ -22,11 +23,7 @@ const options: RichTextOptions = {
   ],
   requestLink: async ({ href }) => (isSafeHref(href) ? href : null),
   writingAssistant: "auto",
-  writingAssistantLabels: {
-    proofread: "Relire",
-    previewApply: "Appliquer la correction",
-    previewMeta: "{action} · sur cet appareil",
-  },
+  writingAssistantLabels: frenchAssistantLabels,
 };
 const assistantLabels: WritingAssistantLabels = {
   menuLabel: "Actions",

@@ -51,6 +51,14 @@ for (const [key, value] of Object.entries(pkg.exports ?? {})) {
   }
 }
 
+if (pkg.exports?.["./locales/*"]) {
+  for (const path of paths.filter((path) => path.startsWith("src/locales/") && path.endsWith(".js"))) {
+    const tag = path.slice("src/locales/".length, -".js".length);
+    const typesPath = `dist/types/locales/${tag}.d.ts`;
+    if (!has(typesPath)) errors.push(`src/locales/${tag}.js has no packaged ${typesPath}`);
+  }
+}
+
 if (errors.length) {
   console.error(errors.map((error) => `- ${error}`).join("\n"));
   process.exit(1);

@@ -1467,9 +1467,10 @@ test.describe("writing assistant", () => {
     await expect(preview.locator(".rt-assistant-meta")).toHaveText("sur cet appareil");
   });
 
-  test("localizes assistant menus, panels and preview metadata", async ({ page }) => {
+  test("uses a shipped locale for assistant menus, panels and preview metadata", async ({ page }) => {
     await open(page);
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
+      const { default: writingAssistantLabels } = await import("/src/locales/fr.js");
       window.LanguageModel = {
         availability: async () => "available",
         create: async () => ({ prompt: async () => "<p>Texte corrigé</p>", destroy() {} }),
@@ -1479,22 +1480,7 @@ test.describe("writing assistant", () => {
         options: {
           toolbar: "bold || ai",
           writingAssistant: "auto",
-          writingAssistantLabels: {
-            menuLabel: "Actions de l’assistant rédactionnel",
-            proofread: "Relire",
-            rewrite: "Réécrire",
-            shorten: "Raccourcir",
-            expand: "Développer",
-            customInstruction: "Instruction personnalisée…",
-            instructionTitle: "Instruction personnalisée",
-            instructionPlaceholder: "Rends ce message plus concis.",
-            instructionCancel: "Annuler",
-            instructionGenerate: "Générer",
-            previewLabel: "Suggestion de l’assistant rédactionnel",
-            previewApply: "Appliquer la correction",
-            previewDismiss: "Ignorer",
-            previewMeta: "{action} · sur cet appareil",
-          },
+          writingAssistantLabels,
         },
       });
     });

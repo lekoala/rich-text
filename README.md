@@ -263,31 +263,33 @@ box.options = { ...box.options, writingAssistant: "auto" };
 
 The toolbar button itself is translated like any other command through `buttons.ai`. Menu items, panels and
 preview actions accept partial `writingAssistantLabels` overrides (`{action}` in `previewMeta` is replaced by the
-localized action name):
+localized action name). Locale dictionaries ship as opt-in subpath imports:
 
 ```js
+import frenchAssistantLabels from "@lekoala/rich-text/locales/fr";
+
 box.options = {
   writingAssistant: "auto",
   buttons: {
     ai: { label: "Assistant rédactionnel", content: "✦" },
   },
-  writingAssistantLabels: {
-    menuLabel: "Actions de l’assistant rédactionnel",
-    proofread: "Relire",
-    rewrite: "Réécrire",
-    shorten: "Raccourcir",
-    expand: "Développer",
-    customInstruction: "Instruction personnalisée…",
-    instructionTitle: "Instruction personnalisée",
-    instructionPlaceholder: "Rends ce message plus concis.",
-    instructionCancel: "Annuler",
-    instructionGenerate: "Générer",
-    previewLabel: "Suggestion de l’assistant rédactionnel",
-    previewApply: "Appliquer la correction",
-    previewDismiss: "Ignorer",
-    previewMeta: "{action} · sur cet appareil",
-  },
+  writingAssistantLabels: frenchAssistantLabels,
 };
+```
+
+Available tags: `ar`, `de`, `en`, `es`, `fr`, `hi`, `id`, `it`, `ja`, `ko`, `nl`, `pl`, `pt-BR`, `pt-PT`, `ru`,
+`tr`, `zh-CN`. `en` mirrors the built-in defaults.
+
+For custom wording, pass only the keys to override (or spread a locale before overriding it). Available keys are
+`menuLabel`, `proofread`, `rewrite`, `shorten`, `expand`, `customInstruction`, `instructionTitle`,
+`instructionPlaceholder`, `instructionCancel`, `instructionGenerate`, `previewLabel`, `previewApply`,
+`previewDismiss` and `previewMeta`:
+
+```js
+writingAssistantLabels: {
+  ...frenchAssistantLabels,
+  previewApply: "Appliquer",
+}
 ```
 
 The button is not rendered when the capability is unavailable. Availability does not trigger a model download;
@@ -377,7 +379,7 @@ declaratively and exposes the instance as `element.richText` (or `await element.
 | `suggestions`            | `[]`              | Suggestion providers (`trigger`, `search`, `kind`, `getLabel`, `getId`, `renderItem`, `insert`, `minChars`, `mentionType`). |
 | `requestLink`            | built-in panel    | `({ href, text, richText }) => string \| null \| Promise<…>`; `""` removes the link.                                        |
 | `writingAssistant`       | `false`           | Experimental browser-native writing assistance: `false`, `"auto"` or `"native"`.                                            |
-| `writingAssistantLabels` | `{}`              | Partial visible/accessible label overrides for the writing-assistant menu, panels and preview.                              |
+| `writingAssistantLabels` | `{}`              | Partial visible/accessible label overrides for the writing-assistant UI; dictionaries are available under `./locales/*`.    |
 
 | Method            | Description                                                              |
 | ----------------- | ------------------------------------------------------------------------ |
