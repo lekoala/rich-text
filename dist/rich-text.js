@@ -763,6 +763,13 @@ ${html}`, {
           this.#closeMenu();
         });
       }, { signal });
+      host.shell.addEventListener("click", (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        const button = target?.closest("button[data-command]");
+        if (button instanceof HTMLButtonElement && this.#host.toolbar.contains(button) && button.dataset.command !== "ai") {
+          this.#closeMenu();
+        }
+      }, { capture: true, signal });
       this.#refreshContext();
       this.#setup();
     }
