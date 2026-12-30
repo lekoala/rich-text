@@ -1011,9 +1011,7 @@ export class RichText {
     if (meta) meta.textContent = `${pending.action} · on your device`;
     if (content) content.replaceChildren(sanitizeToDOMFragment(pending.html, this.squire));
     const active = this.source.ownerDocument.activeElement;
-    const focusPreview = Boolean(
-      this._focusSession && active && (active === this.surface || this.toolbar.contains(active)),
-    );
+    const focusPreview = Boolean(active && (active === this.surface || this.toolbar.contains(active)));
     this.assistantPreviewPanel?.open(button, { focus: focusPreview });
   }
 

@@ -236,7 +236,7 @@ export class WritingInstructionPanel {
     const submit = () => {
       const value = this.input.value.trim();
       if (!value) return;
-      this.panel.close("submit", false);
+      this.panel.close("submit", true);
       this._settle(value);
     };
     generate.addEventListener("click", submit);

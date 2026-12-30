@@ -1269,6 +1269,7 @@ test.describe("writing assistant", () => {
     await page.getByRole("button", { name: "Generate" }).click();
     await expect(panel).toBeHidden();
     await expect(page.locator(".rt-assistant-preview")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Apply correction" })).toBeFocused();
     const prompt = await page.evaluate(() => window.assistantPrompt);
     expect(prompt).toContain("Make it warmer");
     expect(prompt).toContain("<p>Draft</p>");
