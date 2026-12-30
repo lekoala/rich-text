@@ -387,11 +387,19 @@ supported escape hatch, not the primary API, and is covered by a compatibility t
 
 ## Demos
 
-`bun run dev`, then open `http://127.0.0.1:4174/`:
+Live demos: [GitHub Pages](https://lekoala.github.io/rich-text/).
+
+Locally, run `bun run dev`, then open `http://127.0.0.1:4174/`:
 
 - `demo/index.html` — generic: no CSS framework, async mentions, slash snippets, value/mentions/events inspector,
   toolbar configuration, localisation, native states;
-- `demo/actual.html` — the same component inside Actual CSS: theme picker, bridge, composer, states.
+- `demo/actual.html` — the same component inside Actual CSS: theme picker, bridge, composer, states;
+- [`demo/writing-assistant.html`](https://lekoala.github.io/rich-text/demo/writing-assistant.html) — isolated native
+  writing assistant with French sample text, model availability and a mode switch (uses the standalone bundle; run
+  `bun run sync` after source changes).
+
+GitHub Pages is deployed from `master` by the Demo workflow. To enable it in the repository, select
+**GitHub Actions** as the source in Settings → Pages.
 
 ## Development
 
