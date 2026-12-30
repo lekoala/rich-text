@@ -1141,7 +1141,8 @@ test.describe("writing assistant", () => {
     await expect(page.locator("#note")).toHaveValue("<blockquote><p>Quoted draft</p></blockquote>");
   });
 
-  test("rejects invalid corrections and drops a stale answer after content replacement", async ({ page }) => {
+  test("rejects invalid corrections and accepts valid inline fragments", async ({ page }) => {
+    test.setTimeout(15_000);
     await open(page);
     await page.evaluate(() => {
       let invalid = 0;
@@ -1159,13 +1160,7 @@ test.describe("writing assistant", () => {
           return {
             prompt: async () => {
               if (invalid < invalidResponses.length) return invalidResponses[invalid++];
-              if (invalid === invalidResponses.length) {
-                invalid += 1;
-                return '<strong>Good</strong> morning <em>everyone</em> <span data-rt-mention="person" data-id="p1" contenteditable="false">@Ann</span>';
-              }
-              return new Promise((resolve) => {
-                window.resolveAssistant = () => resolve("<p>Assistant answer</p>");
-              });
+              return '<strong>Good</strong> morning <em>everyone</em> <span data-rt-mention="person" data-id="p1" contenteditable="false">@Ann</span>';
             },
             destroy() {},
           };
@@ -1178,34 +1173,15 @@ test.describe("writing assistant", () => {
     });
 
     const assistant = page.getByRole("button", { name: "Writing assistant" });
-    await assistant.click();
-    await page.getByRole("menuitem", { name: "Proofread" }).click();
-    await expect.poll(() => page.evaluate(() => window.events)).toContain("richtext:assistanterror");
-    await expect(page.locator(".rt-assistant-preview")).toBeHidden();
-
-    await assistant.click();
-    await page.getByRole("menuitem", { name: "Proofread" }).click();
-    await expect
-      .poll(() =>
-        page.evaluate(() => window.events.filter((type) => type === "richtext:assistanterror").length),
-      )
-      .toBe(2);
-
-    await assistant.click();
-    await page.getByRole("menuitem", { name: "Proofread" }).click();
-    await expect
-      .poll(() =>
-        page.evaluate(() => window.events.filter((type) => type === "richtext:assistanterror").length),
-      )
-      .toBe(3);
-
-    await assistant.click();
-    await page.getByRole("menuitem", { name: "Proofread" }).click();
-    await expect
-      .poll(() =>
-        page.evaluate(() => window.events.filter((type) => type === "richtext:assistanterror").length),
-      )
-      .toBe(4);
+    for (const count of [1, 2, 3, 4]) {
+      await assistant.click();
+      await page.getByRole("menuitem", { name: "Proofread" }).click();
+      await expect
+        .poll(() =>
+          page.evaluate(() => window.events.filter((type) => type === "richtext:assistanterror").length),
+        )
+        .toBe(count);
+    }
     await expect(page.locator(".rt-assistant-preview")).toBeHidden();
 
     await assistant.click();
@@ -1214,8 +1190,29 @@ test.describe("writing assistant", () => {
     await expect(page.locator(".rt-assistant-content")).toHaveText("Good morning everyone @Ann");
     await page.getByRole("button", { name: "Dismiss" }).click();
     await expect(page.locator(".rt-assistant-preview")).toBeHidden();
+    expect(await page.evaluate(() => window.assistantCreates)).toBe(5);
+  });
 
-    await assistant.click();
+  test("drops a stale answer after content replacement", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({
+          prompt: async () =>
+            new Promise((resolve) => {
+              window.resolveAssistant = () => resolve("<p>Assistant answer</p>");
+            }),
+          destroy() {},
+        }),
+      };
+      mount({
+        html: '<p>Hello <span data-rt-mention="person" data-id="p1" contenteditable="false">@Ann</span></p>',
+        options: { toolbar: "bold || undo redo | ai", writingAssistant: "auto" },
+      });
+    });
+
+    await page.getByRole("button", { name: "Writing assistant" }).click();
     await page.getByRole("menuitem", { name: "Proofread" }).click();
     await page.waitForFunction(() => rt._assistantBusy);
     await page.evaluate(() => {
@@ -1225,7 +1222,6 @@ test.describe("writing assistant", () => {
     await page.waitForFunction(() => !rt._assistantBusy);
     await expect(page.locator(".rt-assistant-preview")).toBeHidden();
     await expect(page.locator("#note")).toHaveValue("<p>Changed meanwhile</p>");
-    expect(await page.evaluate(() => window.assistantCreates)).toBe(6);
   });
 
   test("does not steal focus from outside the editor when the preview arrives", async ({ page }) => {
