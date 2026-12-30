@@ -52,6 +52,20 @@ const DEFAULT_LABELS = Object.freeze({
   previewMeta: "{action} · on your device",
 });
 
+/**
+ * Ignore non-string overrides rather than letting `undefined` erase a default at runtime.
+ * @param {Partial<WritingAssistantLabels>} overrides
+ * @returns {WritingAssistantLabels}
+ */
+function mergeLabels(overrides) {
+  const labels = { ...DEFAULT_LABELS };
+  for (const key of /** @type {(keyof WritingAssistantLabels)[]} */ (Object.keys(DEFAULT_LABELS))) {
+    const value = overrides[key];
+    if (typeof value === "string") labels[key] = value;
+  }
+  return labels;
+}
+
 /** @returns {any | null} */
 function languageModel() {
   return /** @type {any} */ (globalThis).LanguageModel ?? null;
@@ -385,7 +399,7 @@ export class WritingAssistant {
   constructor(host, mode, labels = {}) {
     this.#host = host;
     this.#mode = mode;
-    this.#labels = { ...DEFAULT_LABELS, ...labels };
+    this.#labels = mergeLabels(labels);
     const signal = this.#controller.signal;
     host.shell.addEventListener("focusin", () => this.#onFocusIn(), { signal });
     host.shell.addEventListener(
@@ -758,7 +772,7 @@ export class WritingAssistant {
         custom: this.#labels.instructionTitle,
       };
       const actionLabel = actionLabels[pending.action] ?? pending.action;
-      meta.textContent = this.#labels.previewMeta.replaceAll("{action}", actionLabel);
+      meta.textContent = this.#labels.previewMeta.replaceAll("{action}", () => actionLabel);
     }
     if (content) {
       const template = this.#doc().createElement("template");

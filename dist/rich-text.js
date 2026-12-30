@@ -530,6 +530,15 @@
   });
 
   // src/writing-assistant.js
+  function mergeLabels(overrides) {
+    const labels = { ...DEFAULT_LABELS };
+    for (const key of Object.keys(DEFAULT_LABELS)) {
+      const value = overrides[key];
+      if (typeof value === "string")
+        labels[key] = value;
+    }
+    return labels;
+  }
   function languageModel() {
     return globalThis.LanguageModel ?? null;
   }
@@ -752,7 +761,7 @@ ${html}`, {
     constructor(host, mode, labels = {}) {
       this.#host = host;
       this.#mode = mode;
-      this.#labels = { ...DEFAULT_LABELS, ...labels };
+      this.#labels = mergeLabels(labels);
       const signal = this.#controller.signal;
       host.shell.addEventListener("focusin", () => this.#onFocusIn(), { signal });
       host.shell.addEventListener("focusout", () => {
@@ -1109,7 +1118,7 @@ ${html}`, {
           custom: this.#labels.instructionTitle
         };
         const actionLabel = actionLabels[pending.action] ?? pending.action;
-        meta.textContent = this.#labels.previewMeta.replaceAll("{action}", actionLabel);
+        meta.textContent = this.#labels.previewMeta.replaceAll("{action}", () => actionLabel);
       }
       if (content) {
         const template = this.#doc().createElement("template");

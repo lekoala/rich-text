@@ -149,7 +149,7 @@ rich-text {
 }
 
 .rt-button.rt-loading .rt-button-content {
-  visibility: hidden;
+  opacity: 0;
 }
 
 .rt-button.rt-loading::after {
