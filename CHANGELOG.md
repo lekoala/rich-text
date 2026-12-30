@@ -7,6 +7,8 @@
 - Add an experimental opt-in `ai` toolbar command and `writingAssistant` option for browsers exposing a usable
   on-device `LanguageModel`. Actions are explicit, previewed before application, sanitized, undoable and cancelled
   when the document changes; `auto` mode also yields to a detected Grammit assistant.
+- Replace the default link prompt with an anchored editing panel and share its internal panel lifecycle with the
+  writing assistant's custom-instruction and preview UI. Custom `requestLink` integrations remain supported.
 
 ## 0.3.0
 

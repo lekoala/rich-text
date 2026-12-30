@@ -203,9 +203,11 @@ rendering untrusted content.
 platform gives no way to tell them apart, so they also move focus to the editor when it is the first invalid
 control. For a silent check (live validation while typing), read `textarea.validity.valid` instead.
 
-The link dialog is asynchronous (`requestLink` may return a Promise). Its answer is applied to the selection it
-was asked for, and dropped if, meanwhile, the editor became readonly/disabled, its content was replaced
-(`setHTML`, `sync`, reset), another link request started or the targeted text was removed.
+The default link editor is an anchored panel inside the component. It preserves the editor selection while its
+input is focused, supports Escape/outside dismissal, and applies asynchronously like any custom link UI. A
+`requestLink` override may return a Promise; its answer is applied to the selection it was asked for, and dropped
+if, meanwhile, the editor became readonly/disabled, its content was replaced (`setHTML`, `sync`, reset), another
+link request started or the targeted text was removed.
 
 ## Toolbar
 
@@ -230,7 +232,8 @@ box.options = {
       content: () => Object.assign(document.createElement("i"), { className: "ti ti-link" }),
     },
   },
-  // Any async UI (e.g. a <dialog>) can replace window.prompt(); the answer still goes through isSafeHref.
+  // Any async UI (e.g. an application-specific dialog) can replace the built-in panel;
+  // the answer still goes through isSafeHref.
   requestLink: ({ href }) => openLinkDialog(href),
 };
 ```
@@ -342,7 +345,7 @@ declaratively and exposes the instance as `element.richText` (or `await element.
 | `toolbarLabel`     | `"Formatting"`    | Accessible name of the toolbar.                                                                                             |
 | `suggestionsLabel` | `"Suggestions"`   | Accessible name of the suggestion popup.                                                                                    |
 | `suggestions`      | `[]`              | Suggestion providers (`trigger`, `search`, `kind`, `getLabel`, `getId`, `renderItem`, `insert`, `minChars`, `mentionType`). |
-| `requestLink`      | `window.prompt`   | `({ href, text, richText }) => string \| null \| Promise<…>`; `""` removes the link.                                        |
+| `requestLink`      | built-in panel    | `({ href, text, richText }) => string \| null \| Promise<…>`; `""` removes the link.                                        |
 | `writingAssistant` | `false`           | Experimental browser-native writing assistance: `false`, `"auto"` or `"native"`.                                            |
 
 | Method            | Description                                                              |

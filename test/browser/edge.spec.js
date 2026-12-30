@@ -524,6 +524,97 @@ test.describe("links", () => {
     });
   }
 
+  test("edits a selection through the default anchored link panel", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({ html: "<p>Hello world</p>" });
+      window.submits = 0;
+      document.querySelector("#form").addEventListener("submit", () => window.submits++);
+      caretIn("Hello world", 0);
+      const range = rt.squire.getSelection();
+      range.setEnd(range.startContainer, 5);
+      rt.squire.setSelection(range);
+    });
+
+    await page.locator('[data-command="link"]').click();
+    const panel = page.locator(".rt-link-panel");
+    await expect(panel).toBeVisible();
+    await expect(page.getByLabel("URL")).toBeFocused();
+    await expect(page.getByRole("button", { name: "Remove" })).toBeHidden();
+    await page.getByLabel("URL").fill("https://a.test");
+    await page.getByRole("button", { name: "Apply" }).click();
+
+    expect(await page.evaluate(() => window.submits)).toBe(0);
+    await expect(panel).toBeHidden();
+    await expect(page.locator(".rt-editor")).toBeFocused();
+    await expect(page.locator("#note")).toHaveValue('<p><a href="https://a.test">Hello</a> world</p>');
+  });
+
+  test("prefills, removes and cancels the default link panel", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({ html: '<p>Go <a href="https://a.test">here</a> now</p>' });
+      caretIn("here", 2);
+    });
+
+    await page.locator('[data-command="link"]').click();
+    const panel = page.locator(".rt-link-panel");
+    await expect(page.getByLabel("URL")).toHaveValue("https://a.test");
+    await page.getByRole("button", { name: "Remove" }).click();
+    await expect(page.locator(".rt-editor a")).toHaveCount(0);
+
+    await page.evaluate(() => caretIn("Go here now", 10));
+    await page.locator('[data-command="link"]').click();
+    await page.getByLabel("URL").fill("https://discarded.test");
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(page.locator(".rt-editor")).toBeFocused();
+    await expect(page.locator(".rt-editor a")).toHaveCount(0);
+
+    await page.locator('[data-command="link"]').click();
+    await page.getByLabel("URL").fill("https://enter.test");
+    await page.getByLabel("URL").press("Enter");
+    await expect(panel).toBeHidden();
+    await expect(page.locator(".rt-editor a")).toHaveCount(1);
+  });
+
+  test("keeps an open link panel anchored when the toolbar is rebuilt", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: () => new Promise((resolve) => (window.resolveAvailability = resolve)),
+        create: async () => ({ prompt: async () => "<p>x</p>", destroy() {} }),
+      };
+      mount({ html: "<p>Hello</p>", options: { toolbar: "link || ai", writingAssistant: "auto" } });
+      caretIn("Hello", 2);
+    });
+
+    await page.locator('[data-command="link"]').click();
+    await page.getByLabel("URL").fill("https://kept.test");
+    await page.evaluate(() => window.resolveAvailability("available"));
+    await expect(page.locator('[data-command="ai"]')).toHaveCount(1);
+    await expect(page.locator(".rt-link-panel")).toBeVisible();
+    await expect(page.getByLabel("URL")).toBeFocused();
+    await expect(page.getByLabel("URL")).toHaveValue("https://kept.test");
+  });
+
+  test("closes the default link panel when the request context is replaced", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({ html: "<p>Hello</p>" });
+      caretIn("Hello", 2);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator(".rt-link-panel")).toBeVisible();
+    await page.locator(".rt-editor").click();
+    await expect(page.locator(".rt-link-panel")).toBeHidden();
+
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator(".rt-link-panel")).toBeVisible();
+    await page.evaluate(() => rt.setHTML("<p>Replacement</p>"));
+    await expect(page.locator(".rt-link-panel")).toBeHidden();
+  });
+
   test("refuses unsafe schemes with richtext:linkerror", async ({ page }) => {
     await mountLinks(page);
     await page.evaluate(() => {
@@ -1118,6 +1209,43 @@ test.describe("writing assistant", () => {
     );
   });
 
+  test("uses a panel for custom instructions before contacting the model", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({
+          prompt: async (input) => {
+            window.assistantPrompt = input;
+            return "<p>Custom corrected</p>";
+          },
+          destroy() {},
+        }),
+      };
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+    });
+
+    await page.getByRole("button", { name: "Writing assistant" }).click();
+    await page.getByRole("menuitem", { name: "Custom instruction…" }).click();
+    const panel = page.locator(".rt-instruction-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel.locator("textarea")).toBeFocused();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(panel).toBeHidden();
+    await expect(page.locator(".rt-editor")).toBeFocused();
+    expect(await page.evaluate(() => window.assistantPrompt)).toBeUndefined();
+
+    await page.getByRole("button", { name: "Writing assistant" }).click();
+    await page.getByRole("menuitem", { name: "Custom instruction…" }).click();
+    await panel.locator("textarea").fill("Make it warmer");
+    await page.getByRole("button", { name: "Generate" }).click();
+    await expect(panel).toBeHidden();
+    await expect(page.locator(".rt-assistant-preview")).toBeVisible();
+    const prompt = await page.evaluate(() => window.assistantPrompt);
+    expect(prompt).toContain("Make it warmer");
+    expect(prompt).toContain("<p>Draft</p>");
+  });
+
   test("keeps preview actions visible in a short viewport", async ({ page }) => {
     await page.setViewportSize({ width: 500, height: 180 });
     await open(page);
@@ -1287,6 +1415,28 @@ test.describe("writing assistant", () => {
     await expect(page.locator("#outside-focus")).toBeFocused();
   });
 
+  test("does not steal focus from an open panel when the preview arrives", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({
+          prompt: () => new Promise((resolve) => (window.resolveAssistant = resolve)),
+          destroy() {},
+        }),
+      };
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold link || ai", writingAssistant: "auto" } });
+    });
+
+    await page.getByRole("button", { name: "Writing assistant" }).click();
+    await page.getByRole("menuitem", { name: "Proofread" }).click();
+    await page.locator('[data-command="link"]').click();
+    await expect(page.getByLabel("URL")).toBeFocused();
+    await page.evaluate(() => window.resolveAssistant("<p>Corrected</p>"));
+    await expect(page.locator(".rt-assistant-preview")).toBeVisible();
+    await expect(page.getByLabel("URL")).toBeFocused();
+  });
+
   test("keeps the change baseline when a focused toolbar is rebuilt", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {
@@ -1364,6 +1514,27 @@ test.describe("writing assistant", () => {
     );
     await expect(page.locator('[data-command="ai"]')).toBeDisabled();
     await expect(page.locator('[data-command="bold"]')).toBeDisabled();
+  });
+
+  test("detects a late Grammit toolbar once on first focus", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({ prompt: async () => "<p>x</p>", destroy() {} }),
+      };
+      mount({ options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+    });
+    await expect(page.locator('[data-command="ai"]')).toHaveCount(1);
+
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<div class="editor-badge-toolbar"><img src="chrome-extension://pkfmoknmnkbidlniedaloiijibdpjjmm/icon.png"></div>',
+      );
+      document.querySelector(".rt-editor").focus();
+    });
+    await expect(page.locator('[data-command="ai"]')).toHaveCount(0);
   });
 });
 

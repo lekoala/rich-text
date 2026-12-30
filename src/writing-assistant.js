@@ -1,3 +1,5 @@
+import { AnchoredPanel } from "./panel.js";
+
 const SYSTEM_PROMPT = `You transform HTML fragments from a small rich text editor.
 Return only the transformed HTML fragment: no explanation, markdown, code fence or wrapper document.
 Preserve the existing tags, block structure, links and attributes as much as the instruction allows.
@@ -186,5 +188,95 @@ export class NativeWritingAssistant {
     for (const session of this._sessions) session.destroy?.();
     this._sessionPromises.clear();
     this._sessions.clear();
+  }
+}
+
+/** Internal form panel for a custom writing instruction. */
+export class WritingInstructionPanel {
+  /** @param {HTMLElement} parent */
+  constructor(parent) {
+    const doc = parent.ownerDocument;
+    this.panel = new AnchoredPanel({
+      document: doc,
+      parent,
+      className: "rt-panel rt-instruction-panel",
+      label: "Custom instruction",
+      onClose: (reason) => {
+        if (reason !== "submit") this._settle(null);
+      },
+    });
+
+    const title = doc.createElement("div");
+    title.className = "rt-panel-title";
+    title.textContent = "Custom instruction";
+    this.form = doc.createElement("div");
+    this.form.className = "rt-panel-form";
+    this.input = doc.createElement("textarea");
+    this.input.className = "rt-panel-input rt-panel-textarea";
+    this.input.rows = 4;
+    this.input.placeholder = "Make this message more concise.";
+    this.input.dataset.panelInitialFocus = "";
+    this.input.setAttribute("aria-label", "Custom instruction");
+
+    const actions = doc.createElement("div");
+    actions.className = "rt-panel-actions";
+    const cancel = doc.createElement("button");
+    cancel.type = "button";
+    cancel.textContent = "Cancel";
+    const generate = doc.createElement("button");
+    generate.type = "button";
+    generate.className = "rt-panel-primary";
+    generate.textContent = "Generate";
+    actions.append(cancel, generate);
+    this.form.append(this.input, actions);
+    this.panel.element.append(title, this.form);
+
+    /** @type {((value: string | null) => void) | null} */
+    this._resolve = null;
+    const submit = () => {
+      const value = this.input.value.trim();
+      if (!value) return;
+      this.panel.close("submit", false);
+      this._settle(value);
+    };
+    generate.addEventListener("click", submit);
+    this.input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      submit();
+    });
+    cancel.addEventListener("click", () => this.panel.close("cancel", true));
+  }
+
+  /**
+   * @param {HTMLElement} anchor
+   * @returns {Promise<string | null>}
+   */
+  request(anchor) {
+    this.panel.close("reopen", false);
+    this._settle(null);
+    const answer = new Promise((resolve) => {
+      this._resolve = resolve;
+    });
+    this.panel.open(anchor);
+    this.input.select();
+    return answer;
+  }
+
+  cancel() {
+    this.panel.close("cancel", false);
+    this._settle(null);
+  }
+
+  destroy() {
+    this._settle(null);
+    this.panel.destroy();
+  }
+
+  /** @param {string | null} value */
+  _settle(value) {
+    const resolve = this._resolve;
+    this._resolve = null;
+    resolve?.(value);
   }
 }

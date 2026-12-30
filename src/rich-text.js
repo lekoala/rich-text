@@ -8,6 +8,8 @@ import {
   normalizeToolbar,
   toolbarSections,
 } from "./helpers.js";
+import { LinkPanel } from "./link-panel.js";
+import { AnchoredPanel } from "./panel.js";
 import { sanitizeToDOMFragment } from "./sanitize.js";
 
 /**
@@ -201,8 +203,12 @@ export class RichText {
     this._assistantPending = null;
     /** @type {(() => void) | null} */
     this._stopAssistantMenuUpdate = null;
-    /** @type {(() => void) | null} */
-    this._stopAssistantPreviewUpdate = null;
+    /** @type {LinkPanel | null} */
+    this.linkPanel = null;
+    /** @type {AnchoredPanel | null} */
+    this.assistantPreviewPanel = null;
+    /** @type {import("./writing-assistant.js").WritingInstructionPanel | null} */
+    this.assistantInstructionPanel = null;
     /** @type {HTMLDivElement | null} */
     this.assistantMenu = null;
     /** @type {HTMLDivElement | null} */
@@ -340,7 +346,9 @@ export class RichText {
     this._assistantAbort?.abort();
     this._assistant?.destroy();
     this._stopAssistantMenuUpdate?.();
-    this._stopAssistantPreviewUpdate?.();
+    this.linkPanel?.destroy();
+    this.assistantInstructionPanel?.destroy();
+    this.assistantPreviewPanel?.destroy();
     this._controller.abort();
     this._contextController?.abort();
     this._sourceObserver?.disconnect();
@@ -348,7 +356,6 @@ export class RichText {
     this.squire.destroy();
     this.suggestionPopup.remove();
     this.assistantMenu?.remove();
-    this.assistantPreview?.remove();
     this.shell.remove();
 
     for (const { label, id } of this._generatedLabelIds) {
@@ -501,10 +508,7 @@ export class RichText {
       case "keydown":
         if (inSurface) this._onEditorKeydown(/** @type {KeyboardEvent} */ (event));
         else if (inAssistantMenu) this._onAssistantMenuKeydown(/** @type {KeyboardEvent} */ (event));
-        else if (inAssistantPreview && /** @type {KeyboardEvent} */ (event).key === "Escape") {
-          event.preventDefault();
-          this._dismissAssistantPreview();
-        } else if (inToolbar) this._onToolbarKeydown(/** @type {KeyboardEvent} */ (event));
+        else if (inToolbar) this._onToolbarKeydown(/** @type {KeyboardEvent} */ (event));
         break;
       case "cut":
         if (inSurface) this._selectWholeMentions();
@@ -518,7 +522,9 @@ export class RichText {
       case "mousedown":
         // Pointer use of the toolbar keeps focus, and the selection, in the editor. Keyboard users still
         // reach the buttons with Tab (roving tabindex).
-        if (inToolbar && target instanceof Element && target.closest("button")) event.preventDefault();
+        if ((inToolbar || inAssistantMenu) && target instanceof Element && target.closest("button")) {
+          event.preventDefault();
+        }
         break;
       case "click":
         if (inToolbar) this._onToolbarClick(event);
@@ -625,7 +631,6 @@ export class RichText {
     } else if (!this.shell.contains(target)) {
       this._closeSuggestions();
       this._closeAssistantMenu();
-      this._closeAssistantPreview();
     }
   }
 
@@ -636,6 +641,13 @@ export class RichText {
       active instanceof HTMLButtonElement && this.toolbar.contains(active) ? active.dataset.command : null;
     const focusSession = this._focusSession;
     const focusValue = this._focusValue;
+    /** @type {Array<[AnchoredPanel, string]>} */
+    const anchoredPanels = [];
+    if (this.linkPanel?.panel.isOpen) anchoredPanels.push([this.linkPanel.panel, "link"]);
+    if (this.assistantInstructionPanel?.panel.isOpen) {
+      anchoredPanels.push([this.assistantInstructionPanel.panel, "ai"]);
+    }
+    if (this.assistantPreviewPanel?.isOpen) anchoredPanels.push([this.assistantPreviewPanel, "ai"]);
     this.toolbar.replaceChildren();
     const sections = toolbarSections(this.options.toolbar);
     for (const commands of sections.start) {
@@ -654,6 +666,14 @@ export class RichText {
     this.toolbar.hidden = !this.toolbar.children.length;
     if (this.squire) this._updateToolbarState();
     else this._syncToolbarTabStops();
+    for (const [panel, command] of anchoredPanels) {
+      const anchor = [...this.toolbar.querySelectorAll("button[data-command]")].find(
+        (button) =>
+          button instanceof HTMLButtonElement && button.dataset.command === command && !button.disabled,
+      );
+      if (anchor instanceof HTMLButtonElement) panel.reanchor(anchor);
+      else panel.close("rebuild", false);
+    }
     if (!activeCommand) return;
     const replacement = [...this.toolbar.querySelectorAll("button[data-command]")].find(
       (button) =>
@@ -754,7 +774,7 @@ export class RichText {
   }
 
   _ensureAssistantUi() {
-    if (this.assistantMenu && this.assistantPreview) return;
+    if (this.assistantMenu && this.assistantPreviewPanel) return;
     const doc = this.source.ownerDocument;
 
     const menu = doc.createElement("div");
@@ -779,14 +799,18 @@ export class RichText {
       item.textContent = label;
       menu.append(item);
     }
+    this.shell.append(menu);
 
-    const preview = doc.createElement("div");
-    preview.className = "rt-assistant-preview";
-    preview.id = `rt-assistant-preview-${++uid}`;
-    preview.setAttribute("role", "dialog");
-    preview.setAttribute("aria-label", "Writing assistant suggestion");
-    preview.hidden = true;
-    if ("showPopover" in preview) preview.setAttribute("popover", "manual");
+    const previewPanel = new AnchoredPanel({
+      document: doc,
+      parent: this.shell,
+      className: "rt-panel rt-assistant-preview",
+      label: "Writing assistant suggestion",
+      onClose: () => {
+        this._assistantPending = null;
+      },
+    });
+    const preview = /** @type {HTMLDivElement} */ (previewPanel.element);
     const meta = doc.createElement("div");
     meta.className = "rt-assistant-meta";
     meta.dataset.assistantMeta = "";
@@ -794,9 +818,10 @@ export class RichText {
     content.className = "rt-assistant-content";
     content.dataset.assistantContent = "";
     const actions = doc.createElement("div");
-    actions.className = "rt-assistant-actions";
+    actions.className = "rt-assistant-actions rt-panel-actions";
     const apply = doc.createElement("button");
     apply.type = "button";
+    apply.className = "rt-panel-primary";
     apply.dataset.assistantApply = "";
     apply.textContent = "Apply correction";
     const dismiss = doc.createElement("button");
@@ -806,9 +831,12 @@ export class RichText {
     actions.append(apply, dismiss);
     preview.append(meta, content, actions);
 
-    this.shell.append(menu, preview);
+    const InstructionPanel = this._assistantModule?.WritingInstructionPanel;
+    if (InstructionPanel) this.assistantInstructionPanel = new InstructionPanel(this.shell);
+
     this.assistantMenu = menu;
     this.assistantPreview = preview;
+    this.assistantPreviewPanel = previewPanel;
   }
 
   /** @returns {HTMLButtonElement | null} */
@@ -824,6 +852,9 @@ export class RichText {
 
   _openAssistantMenu() {
     if (!this._assistantVisible() || this._assistantBusy || !this.editable) return;
+    this._cancelLinkRequest();
+    this._closeAssistantInstruction();
+    this._closeAssistantPreview();
     this._ensureAssistantUi();
     const menu = this.assistantMenu;
     const button = this._assistantButton();
@@ -907,15 +938,25 @@ export class RichText {
     if (!this._disposed) this._updateToolbarState();
   }
 
+  /** @returns {Promise<string | null>} */
+  _requestAssistantInstruction() {
+    this._ensureAssistantUi();
+    const button = this._assistantButton();
+    if (!this.assistantInstructionPanel || !button) return Promise.resolve(null);
+    this._cancelLinkRequest();
+    this._closeAssistantPreview();
+    return this.assistantInstructionPanel.request(button);
+  }
+
   /** @param {string} action */
   async _runAssistantAction(action) {
     if (!this._assistant || !this._assistantVisible() || !this.editable || this._assistantBusy) return;
     let customInstruction;
     if (action === "custom") {
-      customInstruction =
-        this.source.ownerDocument.defaultView?.prompt("Custom writing instruction") ?? undefined;
-      if (!customInstruction?.trim()) return;
+      customInstruction = await this._requestAssistantInstruction();
+      if (!customInstruction?.trim() || this._disposed || !this.editable) return;
     }
+    this._cancelLinkRequest();
     const html = this.source.value;
     if (!html.trim()) return;
 
@@ -969,37 +1010,16 @@ export class RichText {
     const content = preview.querySelector("[data-assistant-content]");
     if (meta) meta.textContent = `${pending.action} · on your device`;
     if (content) content.replaceChildren(sanitizeToDOMFragment(pending.html, this.squire));
-    preview.hidden = false;
-    if (preview.hasAttribute("popover")) {
-      try {
-        if (!preview.matches(":popover-open")) preview.showPopover();
-      } catch {
-        // hidden=false remains the functional fallback.
-      }
-    }
-    reposition(button, preview, { placement: "bottom-end", distance: 4 });
-    this._stopAssistantPreviewUpdate?.();
-    this._stopAssistantPreviewUpdate = autoUpdate(button, preview, () =>
-      reposition(button, preview, { placement: "bottom-end", distance: 4 }),
+    const active = this.source.ownerDocument.activeElement;
+    const focusPreview = Boolean(
+      this._focusSession && active && (active === this.surface || this.toolbar.contains(active)),
     );
-    const apply = preview.querySelector("[data-assistant-apply]");
-    if (apply instanceof HTMLButtonElement && this._focusSession) apply.focus();
+    this.assistantPreviewPanel?.open(button, { focus: focusPreview });
   }
 
   _closeAssistantPreview() {
-    const preview = this.assistantPreview;
     this._assistantPending = null;
-    this._stopAssistantPreviewUpdate?.();
-    this._stopAssistantPreviewUpdate = null;
-    if (!preview) return;
-    if (preview.hasAttribute("popover")) {
-      try {
-        if (preview.matches(":popover-open")) preview.hidePopover();
-      } catch {
-        // hidden below is the fallback.
-      }
-    }
-    preview.hidden = true;
+    this.assistantPreviewPanel?.close("programmatic", false);
   }
 
   _applyAssistantPreview() {
@@ -1101,7 +1121,10 @@ export class RichText {
         editor.hasFormat("BLOCKQUOTE") ? editor.removeQuote() : editor.increaseQuoteLevel();
         break;
       case "link":
-        await this._toggleLink();
+        if (this.linkPanel?.isOpen) {
+          this._cancelLinkRequest();
+          editor.focus();
+        } else await this._toggleLink();
         return;
       case "undo":
         editor.undo();
@@ -1118,6 +1141,39 @@ export class RichText {
     editor.focus();
   }
 
+  _cancelLinkRequest() {
+    this._linkRequest += 1;
+    this.linkPanel?.cancel();
+  }
+
+  _ensureLinkPanel() {
+    if (!this.linkPanel) this.linkPanel = new LinkPanel(this.shell);
+  }
+
+  /**
+   * Default asynchronous link UI. The answer still goes through the same stale-request and href policy as a
+   * custom `requestLink` integration.
+   * @param {string} href
+   * @returns {Promise<string | null>}
+   */
+  _requestLinkWithPanel(href) {
+    const button = this.toolbar.querySelector('[data-command="link"]');
+    if (!(button instanceof HTMLButtonElement)) return Promise.resolve(null);
+    this._closeAssistantMenu();
+    this._closeAssistantInstruction();
+    this._closeAssistantPreview();
+    this._closeSuggestions();
+    this._ensureLinkPanel();
+    return /** @type {LinkPanel} */ (this.linkPanel).request(button, {
+      href,
+      canRemove: Boolean(href),
+    });
+  }
+
+  _closeAssistantInstruction() {
+    this.assistantInstructionPanel?.cancel();
+  }
+
   async _toggleLink() {
     const editor = this.squire;
     // A live range: it follows edits around it, and its containers change if its own nodes are removed.
@@ -1128,6 +1184,7 @@ export class RichText {
     const href = link?.getAttribute("href") ?? "";
     const text = editor.getSelectedText();
     const request = ++this._linkRequest;
+    this.linkPanel?.cancel();
     let next;
     try {
       next = await this.options.requestLink({ href, text, richText: this });
@@ -1191,8 +1248,9 @@ export class RichText {
     // A content replacement made after a reset wins over the pending reset sync.
     clearTimeout(this._resetTimer);
     this._resetPending = false;
-    this._linkRequest += 1;
+    this._cancelLinkRequest();
     this._cancelAssistantRequest();
+    this._closeAssistantInstruction();
     this._closeAssistantMenu();
     this._closeAssistantPreview();
     this._closeSuggestions();
@@ -1289,8 +1347,9 @@ export class RichText {
     this.shell.toggleAttribute("data-readonly", this.source.readOnly);
     if (!this.editable) {
       // Re-enabling the editor must not revive a link answer requested before it became non-editable.
-      this._linkRequest += 1;
+      this._cancelLinkRequest();
       this._cancelAssistantRequest();
+      this._closeAssistantInstruction();
       this._closeAssistantMenu();
       this._closeAssistantPreview();
       this._closeSuggestions();
@@ -1764,9 +1823,9 @@ export class RichText {
   }
 }
 
-/** @param {{ href: string }} context */
-function defaultLinkRequest({ href }) {
-  return window.prompt("Link URL", href || "https://");
+/** @param {{ href: string, richText: RichText }} context */
+function defaultLinkRequest({ href, richText }) {
+  return richText._requestLinkWithPanel(href);
 }
 
 /** @param {SuggestionProvider} provider @param {any} item @returns {string} */
