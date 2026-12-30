@@ -22,8 +22,9 @@
     <p>
       This optional demo loads the
       <a href="https://github.com/GoogleChromeLabs/web-ai-demos/tree/main/prompt-api-polyfill">Prompt API polyfill</a>
-      only when requested. Transformers.js downloads its model once from Hugging Face, then executes it locally in
-      the browser through WebGPU when available or WASM otherwise.
+      only when requested and forces it even when the browser exposes a native <code>LanguageModel</code>.
+      Transformers.js downloads its model once from Hugging Face, then executes it locally in the browser through
+      WebGPU when available or WASM otherwise.
     </p>
     <p class="note">No cloud AI key is used. Loading third-party JavaScript and the model can take time and bandwidth.</p>
     <p><button id="load-polyfill" type="button">Load the local Transformers.js backend</button></p>
@@ -57,12 +58,8 @@
       button.disabled = true;
       error.textContent = "";
       try {
-        if ("LanguageModel" in window) {
-          status.textContent = "This browser already provides LanguageModel; no polyfill was loaded.";
-          enableAssistant("browser implementation");
-          return;
-        }
         status.textContent = "Loading the polyfill…";
+        window.__FORCE_PROMPT_API_POLYFILL__ = true;
         window.TRANSFORMERS_CONFIG = {
           apiKey: "dummy",
           device: navigator.gpu ? "webgpu" : "wasm",
@@ -70,6 +67,7 @@
           env: { allowRemoteModels: true },
         };
         await import("https://cdn.jsdelivr.net/npm/prompt-api-polyfill@1.25.1/+esm");
+        if (!window.LanguageModel?.__isPolyfill) throw new Error("The polyfill did not replace LanguageModel.");
         status.textContent = "Polyfill loaded. Use the AI button to activate the local model.";
         enableAssistant("local after model download");
       } catch (cause) {
