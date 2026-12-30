@@ -963,7 +963,18 @@ test.describe("toolbar", () => {
             bold: { label: "Gras", content: "G" },
             italic: {
               label: "Italique",
-              content: () => Object.assign(document.createElement("i"), { className: "icon-italic" }),
+              content: () => {
+                const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+                svg.setAttribute("viewBox", "0 0 16 16");
+                svg.setAttribute("width", "16");
+                svg.setAttribute("height", "16");
+                const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+                circle.setAttribute("cx", "8");
+                circle.setAttribute("cy", "8");
+                circle.setAttribute("r", "7");
+                svg.append(circle);
+                return svg;
+              },
             },
           },
         },
@@ -972,7 +983,10 @@ test.describe("toolbar", () => {
     await expect(page.locator(".rt-toolbar")).toHaveAttribute("aria-label", "Mise en forme");
     await expect(page.locator(".rt-group")).toHaveCount(2);
     await expect(page.getByRole("button", { name: "Gras" })).toHaveText("G");
-    await expect(page.getByRole("button", { name: "Italique" }).locator("i.icon-italic")).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Gras" }).locator("> .rt-button-content")).toHaveCount(1);
+    const italicContent = page.getByRole("button", { name: "Italique" }).locator("> .rt-button-content");
+    await expect(italicContent).toHaveCount(1);
+    await expect(italicContent.locator("svg circle")).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Undo" })).toHaveText("↶");
   });
 
@@ -1324,6 +1338,182 @@ test.describe("writing assistant", () => {
     expect(prompt).toContain("<p>Draft</p>");
   });
 
+  test("shows a loading state while generating", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({
+          prompt: async () =>
+            new Promise((resolve) => {
+              window.resolveAssistant = () => resolve("<p>Corrected</p>");
+            }),
+          destroy() {},
+        }),
+      };
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+    });
+
+    const assistant = page.getByRole("button", { name: "Writing assistant" });
+    await assistant.click();
+    await page.getByRole("menuitem", { name: "Proofread" }).click();
+    await expect(assistant).toBeDisabled();
+    await expect(assistant).toHaveClass(/rt-loading/);
+    await expect(assistant).toHaveAttribute("aria-busy", "true");
+    const spinner = await assistant.evaluate((button) => {
+      const style = getComputedStyle(button, "::after");
+      return { width: style.width, height: style.height, animationName: style.animationName };
+    });
+    expect(Number.parseFloat(spinner.width)).toBeGreaterThan(8);
+    expect(Number.parseFloat(spinner.height)).toBeGreaterThan(8);
+
+    await page.evaluate(() => window.resolveAssistant());
+    await expect(page.locator(".rt-assistant-preview")).toBeVisible();
+    await expect(assistant).toBeEnabled();
+    await expect(assistant).not.toHaveClass(/rt-loading/);
+    await expect(assistant).not.toHaveAttribute("aria-busy");
+  });
+
+  test("restores the loading state when generation fails", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({
+          prompt: async () =>
+            new Promise((_, reject) => {
+              window.rejectAssistant = () => reject(new Error("Model failed"));
+            }),
+          destroy() {},
+        }),
+      };
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+    });
+
+    const assistant = page.getByRole("button", { name: "Writing assistant" });
+    await assistant.click();
+    await page.getByRole("menuitem", { name: "Proofread" }).click();
+    await expect(assistant).toBeDisabled();
+    await expect(assistant).toHaveClass(/rt-loading/);
+    await expect(assistant).toHaveAttribute("aria-busy", "true");
+    await page.evaluate(() => window.rejectAssistant());
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.events.filter((type) => type === "richtext:assistanterror").length),
+      )
+      .toBe(1);
+    await expect(assistant).toBeEnabled();
+    await expect(assistant).not.toHaveClass(/rt-loading/);
+    await expect(assistant).not.toHaveAttribute("aria-busy");
+    await expect(page.locator(".rt-assistant-preview")).toBeHidden();
+  });
+
+  test("keeps partial or invalid label overrides safe and inserts action labels literally", async ({
+    page,
+  }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({ prompt: async () => "<p>Texte corrigé</p>", destroy() {} }),
+      };
+      mount({
+        html: "<p>Brouillon</p>",
+        options: {
+          toolbar: "bold || ai",
+          writingAssistant: "auto",
+          writingAssistantLabels: {
+            proofread: "Correction $&",
+            previewApply: undefined,
+            previewMeta: "{action}",
+          },
+        },
+      });
+    });
+
+    await page.getByRole("button", { name: "Writing assistant" }).click();
+    await expect(page.getByRole("menuitem", { name: "Rewrite", exact: true })).toBeVisible();
+    await page.getByRole("menuitem", { name: "Correction $&", exact: true }).click();
+    const preview = page.locator(".rt-assistant-preview");
+    await expect(preview).toBeVisible();
+    await expect(preview.locator(".rt-assistant-meta")).toHaveText("Correction $&");
+    await expect(page.getByRole("button", { name: "Apply correction", exact: true })).toBeFocused();
+  });
+
+  test("accepts preview metadata without an action placeholder", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({ prompt: async () => "<p>Texte corrigé</p>", destroy() {} }),
+      };
+      mount({
+        html: "<p>Brouillon</p>",
+        options: {
+          toolbar: "bold || ai",
+          writingAssistant: "auto",
+          writingAssistantLabels: {
+            proofread: "Relire",
+            previewMeta: "sur cet appareil",
+          },
+        },
+      });
+    });
+
+    await page.getByRole("button", { name: "Writing assistant" }).click();
+    await page.getByRole("menuitem", { name: "Relire", exact: true }).click();
+    const preview = page.locator(".rt-assistant-preview");
+    await expect(preview).toBeVisible();
+    await expect(preview.locator(".rt-assistant-meta")).toHaveText("sur cet appareil");
+  });
+
+  test("uses a shipped locale for assistant menus, panels and preview metadata", async ({ page }) => {
+    await open(page);
+    await page.evaluate(async () => {
+      const { default: writingAssistantLabels } = await import("/src/locales/fr.js");
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({ prompt: async () => "<p>Texte corrigé</p>", destroy() {} }),
+      };
+      mount({
+        html: "<p>Brouillon</p>",
+        options: {
+          toolbar: "bold || ai",
+          writingAssistant: "auto",
+          writingAssistantLabels,
+        },
+      });
+    });
+
+    await page.getByRole("button", { name: "Writing assistant" }).click();
+    const menu = page.locator(".rt-assistant-menu");
+    await expect(menu).toHaveAttribute("aria-label", "Actions de l’assistant rédactionnel");
+    await expect(page.getByRole("menuitem", { name: "Relire", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Réécrire", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Raccourcir", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Développer", exact: true })).toBeVisible();
+
+    await page.getByRole("menuitem", { name: "Instruction personnalisée…", exact: true }).click();
+    const panel = page.locator(".rt-instruction-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel.locator(".rt-panel-title")).toHaveText("Instruction personnalisée");
+    const input = page.getByRole("textbox", { name: "Instruction personnalisée" });
+    await expect(input).toHaveAttribute("placeholder", "Rends ce message plus concis.");
+    await expect(page.getByRole("button", { name: "Annuler", exact: true })).toBeVisible();
+    await input.fill("Rends ce texte plus chaleureux");
+    await page.getByRole("button", { name: "Générer", exact: true }).click();
+
+    const preview = page.locator(".rt-assistant-preview");
+    await expect(preview).toBeVisible();
+    await expect(preview).toHaveAttribute("aria-label", "Suggestion de l’assistant rédactionnel");
+    await expect(preview.locator(".rt-assistant-meta")).toHaveText(
+      "Instruction personnalisée · sur cet appareil",
+    );
+    await expect(page.getByRole("button", { name: "Appliquer la correction", exact: true })).toBeFocused();
+    await page.getByRole("button", { name: "Ignorer", exact: true }).click();
+    await expect(preview).toBeHidden();
+  });
+
   test("keeps assistant panels anchored when the toolbar is rebuilt", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {
@@ -1489,6 +1679,8 @@ test.describe("writing assistant", () => {
       window.resolveAssistant();
     });
     await expect(assistantButton).toBeEnabled();
+    await expect(assistantButton).not.toHaveClass(/rt-loading/);
+    await expect(assistantButton).not.toHaveAttribute("aria-busy");
     await expect(page.locator(".rt-assistant-preview")).toBeHidden();
     await expect(page.locator("#note")).toHaveValue("<p>Changed meanwhile</p>");
   });

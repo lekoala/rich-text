@@ -74,6 +74,10 @@ export type RichTextOptions = {
      * Native on-device writing assistance.
      */
     writingAssistant?: false | "auto" | "native";
+    /**
+     * Visible and accessible writing-assistant labels.
+     */
+    writingAssistantLabels?: Partial<import("./writing-assistant.js").WritingAssistantLabels>;
 };
 /**
  * Small, opinionated Squire adapter. The supplied textarea remains the form-value owner.
@@ -89,6 +93,7 @@ export declare class RichText {
      * suggestions: SuggestionProvider[],
      * requestLink: (context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>,
      * writingAssistant: false | "auto" | "native",
+     * writingAssistantLabels: Partial<import("./writing-assistant.js").WritingAssistantLabels>,
      * }} */
     options: {
         toolbar: string[];
@@ -102,6 +107,7 @@ export declare class RichText {
             richText: RichText;
         }) => string | null | Promise<string | null>;
         writingAssistant: false | "auto" | "native";
+        writingAssistantLabels: Partial<import("./writing-assistant.js").WritingAssistantLabels>;
     };
     _controller: AbortController;
     /** @type {AbortController | null} */

@@ -530,6 +530,15 @@
   });
 
   // src/writing-assistant.js
+  function mergeLabels(overrides) {
+    const labels = { ...DEFAULT_LABELS };
+    for (const key of Object.keys(DEFAULT_LABELS)) {
+      const value = overrides[key];
+      if (typeof value === "string")
+        labels[key] = value;
+    }
+    return labels;
+  }
   function languageModel() {
     return globalThis.LanguageModel ?? null;
   }
@@ -652,13 +661,13 @@ ${html}`, {
   }
 
   class WritingInstructionPanel {
-    constructor(parent) {
+    constructor(parent, labels) {
       const doc = parent.ownerDocument;
       this.panel = new AnchoredPanel({
         document: doc,
         parent,
         className: "rt-panel rt-instruction-panel",
-        label: "Custom instruction",
+        label: labels.instructionTitle,
         onClose: (reason) => {
           if (reason !== "submit")
             this._settle(null);
@@ -666,24 +675,24 @@ ${html}`, {
       });
       const title = doc.createElement("div");
       title.className = "rt-panel-title";
-      title.textContent = "Custom instruction";
+      title.textContent = labels.instructionTitle;
       this.form = doc.createElement("div");
       this.form.className = "rt-panel-form";
       this.input = doc.createElement("textarea");
       this.input.className = "rt-panel-input rt-panel-textarea";
       this.input.rows = 4;
-      this.input.placeholder = "Make this message more concise.";
+      this.input.placeholder = labels.instructionPlaceholder;
       this.input.dataset.panelInitialFocus = "";
-      this.input.setAttribute("aria-label", "Custom instruction");
+      this.input.setAttribute("aria-label", labels.instructionTitle);
       const actions = doc.createElement("div");
       actions.className = "rt-panel-actions";
       const cancel = doc.createElement("button");
       cancel.type = "button";
-      cancel.textContent = "Cancel";
+      cancel.textContent = labels.instructionCancel;
       const generate = doc.createElement("button");
       generate.type = "button";
       generate.className = "rt-panel-primary";
-      generate.textContent = "Generate";
+      generate.textContent = labels.instructionGenerate;
       actions.append(cancel, generate);
       this.form.append(this.input, actions);
       this.panel.element.append(title, this.form);
@@ -732,6 +741,7 @@ ${html}`, {
   class WritingAssistant {
     #host;
     #mode;
+    #labels;
     #availability = "pending";
     #external = false;
     #contextFocusChecked = false;
@@ -748,9 +758,10 @@ ${html}`, {
     #instructionPanel = null;
     #controller = new AbortController;
     #disposed = false;
-    constructor(host, mode) {
+    constructor(host, mode, labels = {}) {
       this.#host = host;
       this.#mode = mode;
+      this.#labels = mergeLabels(labels);
       const signal = this.#controller.signal;
       host.shell.addEventListener("focusin", () => this.#onFocusIn(), { signal });
       host.shell.addEventListener("focusout", () => {
@@ -888,7 +899,7 @@ ${html}`, {
         document: doc,
         parent: this.#host.shell,
         className: "rt-assistant-menu",
-        label: "Writing assistant actions",
+        label: this.#labels.menuLabel,
         role: "menu",
         onClose: (reason) => {
           const anchor = this.#menuAnchor;
@@ -901,11 +912,11 @@ ${html}`, {
       const menu = menuPanel.element;
       menu.id = `rt-assistant-menu-${++uid2}`;
       for (const [action, label] of [
-        ["proofread", "Proofread"],
-        ["rewrite", "Rewrite"],
-        ["shorten", "Shorten"],
-        ["expand", "Expand"],
-        ["custom", "Custom instruction…"]
+        ["proofread", this.#labels.proofread],
+        ["rewrite", this.#labels.rewrite],
+        ["shorten", this.#labels.shorten],
+        ["expand", this.#labels.expand],
+        ["custom", this.#labels.customInstruction]
       ]) {
         const item = doc.createElement("button");
         item.type = "button";
@@ -927,7 +938,7 @@ ${html}`, {
         document: doc,
         parent: this.#host.shell,
         className: "rt-panel rt-assistant-preview",
-        label: "Writing assistant suggestion",
+        label: this.#labels.previewLabel,
         onClose: () => {
           this.#pending = null;
         }
@@ -945,17 +956,17 @@ ${html}`, {
       apply.type = "button";
       apply.className = "rt-panel-primary";
       apply.dataset.assistantApply = "";
-      apply.textContent = "Apply correction";
+      apply.textContent = this.#labels.previewApply;
       const dismiss = doc.createElement("button");
       dismiss.type = "button";
       dismiss.dataset.assistantDismiss = "";
-      dismiss.textContent = "Dismiss";
+      dismiss.textContent = this.#labels.previewDismiss;
       actions.append(apply, dismiss);
       preview.append(meta, content, actions);
       preview.addEventListener("click", (event) => this.#onPreviewClick(event), {
         signal: this.#controller.signal
       });
-      this.#instructionPanel = new WritingInstructionPanel(this.#host.shell);
+      this.#instructionPanel = new WritingInstructionPanel(this.#host.shell, this.#labels);
       this.#menuPanel = menuPanel;
       this.#menu = menu;
       this.#preview = preview;
@@ -1098,8 +1109,17 @@ ${html}`, {
         return;
       const meta = preview.querySelector("[data-assistant-meta]");
       const content = preview.querySelector("[data-assistant-content]");
-      if (meta)
-        meta.textContent = `${pending.action} · on your device`;
+      if (meta) {
+        const actionLabels = {
+          proofread: this.#labels.proofread,
+          rewrite: this.#labels.rewrite,
+          shorten: this.#labels.shorten,
+          expand: this.#labels.expand,
+          custom: this.#labels.instructionTitle
+        };
+        const actionLabel = actionLabels[pending.action] ?? pending.action;
+        meta.textContent = this.#labels.previewMeta.replaceAll("{action}", () => actionLabel);
+      }
       if (content) {
         const template = this.#doc().createElement("template");
         template.innerHTML = pending.html;
@@ -1133,7 +1153,7 @@ ${html}`, {
 Return only the transformed HTML fragment: no explanation, markdown, code fence or wrapper document.
 Preserve the existing tags, block structure, links and attributes as much as the instruction allows.
 Never remove or alter spans with data-rt-mention or their data-id attributes.
-For proofreading, edit text nodes only.`, INSTRUCTIONS;
+For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS;
   var init_writing_assistant = __esm(() => {
     init_panel();
     INSTRUCTIONS = {
@@ -1142,6 +1162,22 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS;
       shorten: "Shorten the text while preserving its essential meaning.",
       expand: "Expand the text with relevant detail while preserving its meaning and tone."
     };
+    DEFAULT_LABELS = Object.freeze({
+      menuLabel: "Writing assistant actions",
+      proofread: "Proofread",
+      rewrite: "Rewrite",
+      shorten: "Shorten",
+      expand: "Expand",
+      customInstruction: "Custom instruction…",
+      instructionTitle: "Custom instruction",
+      instructionPlaceholder: "Make this message more concise.",
+      instructionCancel: "Cancel",
+      instructionGenerate: "Generate",
+      previewLabel: "Writing assistant suggestion",
+      previewApply: "Apply correction",
+      previewDismiss: "Dismiss",
+      previewMeta: "{action} · on your device"
+    });
   });
 
   // src/rich-text.js
@@ -6110,7 +6146,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         suggestionsLabel: options.suggestionsLabel ?? "Suggestions",
         suggestions: options.suggestions ?? [],
         requestLink: options.requestLink ?? defaultLinkRequest,
-        writingAssistant: options.writingAssistant ?? false
+        writingAssistant: options.writingAssistant ?? false,
+        writingAssistantLabels: options.writingAssistantLabels ?? {}
       };
       this._controller = new AbortController;
       this._contextController = null;
@@ -6554,11 +6591,14 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         button.dataset.command = command;
         button.setAttribute("aria-label", label);
         button.title = label;
+        const contentWrapper = doc.createElement("span");
+        contentWrapper.className = "rt-button-content";
         const content = typeof override.content === "function" ? override.content() : override.content;
         if (content instanceof Node)
-          button.append(content);
+          contentWrapper.append(content);
         else
-          button.textContent = content ?? config.text;
+          contentWrapper.textContent = content ?? config.text;
+        button.append(contentWrapper);
         if (config.toggle)
           button.setAttribute("aria-pressed", "false");
         if (command === "ai") {
@@ -6602,7 +6642,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
             if (!this._disposed)
               this._updateToolbarState();
           }
-        }, mode);
+        }, mode, this.options.writingAssistantLabels);
       } catch {}
     }
     #sanitizeHTML(html) {
@@ -6783,9 +6823,15 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           button.disabled = !this._canUndo || !this.editable;
         else if (command === "redo")
           button.disabled = !this._canRedo || !this.editable;
-        else if (command === "ai")
-          button.disabled = !this.editable || Boolean(this.#assistant?.busy);
-        else
+        else if (command === "ai") {
+          const assistantBusy = Boolean(this.#assistant?.busy);
+          button.disabled = !this.editable || assistantBusy;
+          button.classList.toggle("rt-loading", assistantBusy);
+          if (assistantBusy)
+            button.setAttribute("aria-busy", "true");
+          else
+            button.removeAttribute("aria-busy");
+        } else
           button.disabled = !this.editable;
       }
       this._syncToolbarTabStops();

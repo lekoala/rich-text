@@ -9,6 +9,9 @@
   when the document changes; `auto` mode also yields to a detected Grammit assistant.
 - Replace the default link prompt with an anchored editing panel and share its internal panel lifecycle with the
   writing assistant's custom-instruction and preview UI. Custom `requestLink` integrations remain supported.
+- Show a toolbar spinner while the writing assistant generates a preview and localize the assistant menu, panels,
+  actions and preview metadata through `writingAssistantLabels`, with opt-in dictionaries under
+  `@lekoala/rich-text/locales/*`.
 
 ## 0.3.0
 

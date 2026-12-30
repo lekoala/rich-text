@@ -1,3 +1,34 @@
+export type WritingAssistantLabels = {
+    /**
+     * Accessible name of the action menu.
+     */
+    menuLabel: string;
+    proofread: string;
+    rewrite: string;
+    shorten: string;
+    expand: string;
+    /**
+     * Action opening the custom-instruction panel.
+     */
+    customInstruction: string;
+    /**
+     * Custom-instruction panel title and input accessible name.
+     */
+    instructionTitle: string;
+    instructionPlaceholder: string;
+    instructionCancel: string;
+    instructionGenerate: string;
+    /**
+     * Accessible name of the suggestion panel.
+     */
+    previewLabel: string;
+    previewApply: string;
+    previewDismiss: string;
+    /**
+     * Preview metadata template; `{action}` is replaced by the localized action name.
+     */
+    previewMeta: string;
+};
 /**
  * The model is instructed to return a fragment only. Reject conversational output rather than inserting it.
  * @param {string} output
@@ -43,8 +74,9 @@ export declare class WritingAssistant {
     /**
      * @param {WritingAssistantHost} host
      * @param {"auto" | "native"} mode
+     * @param {Partial<WritingAssistantLabels>} [labels]
      */
-    constructor(host: WritingAssistantHost, mode: "auto" | "native");
+    constructor(host: WritingAssistantHost, mode: "auto" | "native", labels?: Partial<WritingAssistantLabels>);
     /** @returns {boolean} */
     get visible(): boolean;
     /** @returns {boolean} */

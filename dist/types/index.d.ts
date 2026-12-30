@@ -6,9 +6,11 @@ export type SuggestionProvider = import("./rich-text.js").SuggestionProvider;
 export type SuggestionContext = import("./rich-text.js").SuggestionContext;
 export type SuggestionInsert = import("./rich-text.js").SuggestionInsert;
 export type ToolbarButtonOverride = import("./rich-text.js").ToolbarButtonOverride;
+export type WritingAssistantLabels = import("./writing-assistant.js").WritingAssistantLabels;
 /** @typedef {import("./rich-text.js").RichTextOptions} RichTextOptions */
 /** @typedef {import("./rich-text.js").SuggestionProvider} SuggestionProvider */
 /** @typedef {import("./rich-text.js").SuggestionContext} SuggestionContext */
 /** @typedef {import("./rich-text.js").SuggestionInsert} SuggestionInsert */
 /** @typedef {import("./rich-text.js").ToolbarButtonOverride} ToolbarButtonOverride */
+/** @typedef {import("./writing-assistant.js").WritingAssistantLabels} WritingAssistantLabels */
 //# sourceMappingURL=index.d.ts.map

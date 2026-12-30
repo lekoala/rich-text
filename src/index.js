@@ -7,3 +7,4 @@ export { defineRichText, RichTextElement } from "./rich-text-element.js";
 /** @typedef {import("./rich-text.js").SuggestionContext} SuggestionContext */
 /** @typedef {import("./rich-text.js").SuggestionInsert} SuggestionInsert */
 /** @typedef {import("./rich-text.js").ToolbarButtonOverride} ToolbarButtonOverride */
+/** @typedef {import("./writing-assistant.js").WritingAssistantLabels} WritingAssistantLabels */

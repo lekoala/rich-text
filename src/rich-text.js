@@ -62,6 +62,8 @@ import { sanitizeToDOMFragment } from "./sanitize.js";
  * @property {SuggestionProvider[]} [suggestions]
  * @property {(context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>} [requestLink]
  * @property {false | "auto" | "native"} [writingAssistant] Native on-device writing assistance.
+ * @property {Partial<import("./writing-assistant.js").WritingAssistantLabels>} [writingAssistantLabels]
+ *   Visible and accessible writing-assistant labels.
  */
 
 /**
@@ -145,6 +147,7 @@ export class RichText {
      * suggestions: SuggestionProvider[],
      * requestLink: (context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>,
      * writingAssistant: false | "auto" | "native",
+     * writingAssistantLabels: Partial<import("./writing-assistant.js").WritingAssistantLabels>,
      * }} */
     this.options = {
       toolbar: normalizeToolbar(options.toolbar),
@@ -154,6 +157,7 @@ export class RichText {
       suggestions: options.suggestions ?? [],
       requestLink: options.requestLink ?? defaultLinkRequest,
       writingAssistant: options.writingAssistant ?? false,
+      writingAssistantLabels: options.writingAssistantLabels ?? {},
     };
 
     this._controller = new AbortController();
@@ -674,9 +678,12 @@ export class RichText {
       button.dataset.command = command;
       button.setAttribute("aria-label", label);
       button.title = label;
+      const contentWrapper = doc.createElement("span");
+      contentWrapper.className = "rt-button-content";
       const content = typeof override.content === "function" ? override.content() : override.content;
-      if (content instanceof Node) button.append(content);
-      else button.textContent = content ?? config.text;
+      if (content instanceof Node) contentWrapper.append(content);
+      else contentWrapper.textContent = content ?? config.text;
+      button.append(contentWrapper);
       if (config.toggle) button.setAttribute("aria-pressed", "false");
       if (command === "ai") {
         button.setAttribute("aria-haspopup", "menu");
@@ -721,6 +728,7 @@ export class RichText {
           },
         },
         mode,
+        this.options.writingAssistantLabels,
       );
     } catch {
       // Native writing assistance is optional: a browser/module failure simply leaves the command hidden.
@@ -937,8 +945,13 @@ export class RichText {
       if (config?.toggle) button.setAttribute("aria-pressed", String(this.squire.hasFormat(config.toggle)));
       if (command === "undo") button.disabled = !this._canUndo || !this.editable;
       else if (command === "redo") button.disabled = !this._canRedo || !this.editable;
-      else if (command === "ai") button.disabled = !this.editable || Boolean(this.#assistant?.busy);
-      else button.disabled = !this.editable;
+      else if (command === "ai") {
+        const assistantBusy = Boolean(this.#assistant?.busy);
+        button.disabled = !this.editable || assistantBusy;
+        button.classList.toggle("rt-loading", assistantBusy);
+        if (assistantBusy) button.setAttribute("aria-busy", "true");
+        else button.removeAttribute("aria-busy");
+      } else button.disabled = !this.editable;
     }
     this._syncToolbarTabStops();
   }

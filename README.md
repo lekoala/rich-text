@@ -261,13 +261,45 @@ box.options = { ...box.options, writingAssistant: "auto" };
   writing assistant is detected;
 - `"native"`: use the native model whenever it is available, even if an external assistant is detected.
 
+The toolbar button itself is translated like any other command through `buttons.ai`. Menu items, panels and
+preview actions accept partial `writingAssistantLabels` overrides (`{action}` in `previewMeta` is replaced by the
+localized action name). Locale dictionaries ship as opt-in subpath imports:
+
+```js
+import frenchAssistantLabels from "@lekoala/rich-text/locales/fr";
+
+box.options = {
+  writingAssistant: "auto",
+  buttons: {
+    ai: { label: "Assistant rédactionnel", content: "✦" },
+  },
+  writingAssistantLabels: frenchAssistantLabels,
+};
+```
+
+Available tags: `ar`, `de`, `en`, `es`, `fr`, `hi`, `id`, `it`, `ja`, `ko`, `nl`, `pl`, `pt-BR`, `pt-PT`, `ru`,
+`tr`, `zh-CN`. `en` mirrors the built-in defaults.
+
+For custom wording, pass only the keys to override (or spread a locale before overriding it). Available keys are
+`menuLabel`, `proofread`, `rewrite`, `shorten`, `expand`, `customInstruction`, `instructionTitle`,
+`instructionPlaceholder`, `instructionCancel`, `instructionGenerate`, `previewLabel`, `previewApply`,
+`previewDismiss` and `previewMeta`:
+
+```js
+writingAssistantLabels: {
+  ...frenchAssistantLabels,
+  previewApply: "Appliquer",
+}
+```
+
 The button is not rendered when the capability is unavailable. Availability does not trigger a model download;
 `availability` values such as `downloadable` are treated as unavailable. No text is sent to the model merely by
 rendering or opening the menu: choosing Proofread, Rewrite, Shorten, Expand or entering a custom instruction is
 the explicit user action. The component makes no application network call and has no provider/key configuration.
 
-The returned fragment is shown in a preview before it is applied, passes through the same mandatory sanitizer as
-editor HTML, and is applied as a single undoable edit. Edits made while a request is running invalidate its
+While a request is running, the assistant button is disabled, shows a spinner and exposes `aria-busy`. The returned
+fragment is shown in a preview before it is applied, passes through the same mandatory sanitizer as editor HTML,
+and is applied as a single undoable edit. Edits made while a request is running invalidate its
 answer. Invalid model output is rejected and reported with `richtext:assistanterror`.
 
 External-assistant detection is best effort. Grammit is currently recognized through its stable Chrome extension
@@ -285,7 +317,7 @@ overrides them once, on `.rt-shell` or any ancestor. This also keeps suggestions
 
 State hooks: `.rt-shell[data-disabled]`, `.rt-shell[data-readonly]`, `.rt-editor[aria-invalid]` (mirrored from the
 textarea), `.rt-editor[data-empty="true"]`, `.rt-button[aria-pressed="true"]`,
-`.rt-suggestion[aria-selected="true"]`.
+`.rt-suggestion[aria-selected="true"]`, `.rt-button.rt-loading`.
 
 ### Actual CSS
 
@@ -338,15 +370,16 @@ import { RichText, RichTextElement, defineRichText, isSafeHref, DEFAULT_TOOLBAR 
 `new RichText(textarea, options)` enhances a textarea without the custom element; `<rich-text>` does the same
 declaratively and exposes the instance as `element.richText` (or `await element.whenReady()`).
 
-| Option             | Default           | Description                                                                                                                 |
-| ------------------ | ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `toolbar`          | `DEFAULT_TOOLBAR` | Commands in order, `\|` separates groups, `\|\|` aligns following groups to the inline end, `"none"` hides the toolbar.     |
-| `buttons`          | `{}`              | Per-command `{ label, content }` overrides.                                                                                 |
-| `toolbarLabel`     | `"Formatting"`    | Accessible name of the toolbar.                                                                                             |
-| `suggestionsLabel` | `"Suggestions"`   | Accessible name of the suggestion popup.                                                                                    |
-| `suggestions`      | `[]`              | Suggestion providers (`trigger`, `search`, `kind`, `getLabel`, `getId`, `renderItem`, `insert`, `minChars`, `mentionType`). |
-| `requestLink`      | built-in panel    | `({ href, text, richText }) => string \| null \| Promise<…>`; `""` removes the link.                                        |
-| `writingAssistant` | `false`           | Experimental browser-native writing assistance: `false`, `"auto"` or `"native"`.                                            |
+| Option                   | Default           | Description                                                                                                                 |
+| ------------------------ | ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `toolbar`                | `DEFAULT_TOOLBAR` | Commands in order, `\|` separates groups, `\|\|` aligns following groups to the inline end, `"none"` hides the toolbar.     |
+| `buttons`                | `{}`              | Per-command `{ label, content }` overrides.                                                                                 |
+| `toolbarLabel`           | `"Formatting"`    | Accessible name of the toolbar.                                                                                             |
+| `suggestionsLabel`       | `"Suggestions"`   | Accessible name of the suggestion popup.                                                                                    |
+| `suggestions`            | `[]`              | Suggestion providers (`trigger`, `search`, `kind`, `getLabel`, `getId`, `renderItem`, `insert`, `minChars`, `mentionType`). |
+| `requestLink`            | built-in panel    | `({ href, text, richText }) => string \| null \| Promise<…>`; `""` removes the link.                                        |
+| `writingAssistant`       | `false`           | Experimental browser-native writing assistance: `false`, `"auto"` or `"native"`.                                            |
+| `writingAssistantLabels` | `{}`              | Partial visible/accessible label overrides for the writing-assistant UI; dictionaries are available under `./locales/*`.    |
 
 | Method            | Description                                                              |
 | ----------------- | ------------------------------------------------------------------------ |
