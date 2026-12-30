@@ -630,6 +630,8 @@ export class RichText {
     const active = doc.activeElement;
     const activeCommand =
       active instanceof HTMLButtonElement && this.toolbar.contains(active) ? active.dataset.command : null;
+    const focusSession = this._focusSession;
+    const focusValue = this._focusValue;
     this.toolbar.replaceChildren();
     const sections = toolbarSections(this.options.toolbar);
     for (const commands of sections.start) {
@@ -658,6 +660,11 @@ export class RichText {
     if (fallback) {
       fallback.focus();
       this._syncToolbarTabStops(fallback);
+      // Replacing the focused button must not start a new focus session with the edited value as baseline.
+      if (focusSession) {
+        this._focusSession = true;
+        this._focusValue = focusValue;
+      }
     } else {
       this.squire?.focus();
     }

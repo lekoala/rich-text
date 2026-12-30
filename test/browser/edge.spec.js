@@ -1239,6 +1239,30 @@ test.describe("writing assistant", () => {
     await expect(page.locator("#outside-focus")).toBeFocused();
   });
 
+  test("keeps the change baseline when a focused toolbar is rebuilt", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({ prompt: async () => "<p>x</p>", destroy() {} }),
+      };
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "native" } });
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<button id="outside-focus" type="button">Outside</button>',
+      );
+    });
+
+    await page.evaluate(() => caretIn("Draft", 5));
+    await page.keyboard.type("!");
+    await expect(page.locator("#note")).toHaveValue("<p>Draft!</p>");
+    await page.locator('[data-command="bold"]').focus();
+    await page.evaluate(() => rt._buildToolbar());
+    await expect(page.locator('[data-command="bold"]')).toBeFocused();
+    await page.locator("#outside-focus").focus();
+    await expect.poll(() => page.evaluate(() => window.events)).toContain("change");
+  });
+
   test("stays hidden by default, when unavailable, or when Grammit is detected in auto mode", async ({
     page,
   }) => {
