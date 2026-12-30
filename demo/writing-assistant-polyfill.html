@@ -59,11 +59,12 @@
       error.textContent = "";
       try {
         status.textContent = "Loading the polyfill…";
+        const gpuAdapter = await Promise.resolve(navigator.gpu?.requestAdapter?.()).catch(() => null);
         window.__FORCE_PROMPT_API_POLYFILL__ = true;
         window.TRANSFORMERS_CONFIG = {
           apiKey: "dummy",
-          device: navigator.gpu ? "webgpu" : "wasm",
-          dtype: navigator.gpu ? "q4f16" : "q8",
+          device: gpuAdapter ? "webgpu" : "wasm",
+          dtype: gpuAdapter ? "q4f16" : "q8",
           env: { allowRemoteModels: true },
         };
         await import("https://cdn.jsdelivr.net/npm/prompt-api-polyfill@1.25.1/+esm");
