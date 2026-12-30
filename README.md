@@ -12,6 +12,7 @@ editing, paste normalisation and undo/redo. `@lekoala/rich-text` owns the produc
 - generic caret suggestions (`@`, `/`, or another trigger);
 - form/reset/disabled/readonly integration;
 - accessible generated UI;
+- optional browser-native writing assistance;
 - lifecycle and cleanup.
 
 ## Status
@@ -202,9 +203,11 @@ rendering untrusted content.
 platform gives no way to tell them apart, so they also move focus to the editor when it is the first invalid
 control. For a silent check (live validation while typing), read `textarea.validity.valid` instead.
 
-The link dialog is asynchronous (`requestLink` may return a Promise). Its answer is applied to the selection it
-was asked for, and dropped if, meanwhile, the editor became readonly/disabled, its content was replaced
-(`setHTML`, `sync`, reset), another link request started or the targeted text was removed.
+The default link editor is an anchored panel inside the component. It preserves the editor selection while its
+input is focused, supports Escape/outside dismissal, and applies asynchronously like any custom link UI. A
+`requestLink` override may return a Promise; its answer is applied to the selection it was asked for, and dropped
+if, meanwhile, the editor became readonly/disabled, its content was replaced (`setHTML`, `sync`, reset), another
+link request started or the targeted text was removed.
 
 ## Toolbar
 
@@ -229,13 +232,47 @@ box.options = {
       content: () => Object.assign(document.createElement("i"), { className: "ti ti-link" }),
     },
   },
-  // Any async UI (e.g. a <dialog>) can replace window.prompt(); the answer still goes through isSafeHref.
+  // Any async UI (e.g. an application-specific dialog) can replace the built-in panel;
+  // the answer still goes through isSafeHref.
   requestLink: ({ href }) => openLinkDialog(href),
 };
 ```
 
 The toolbar is one tab stop (arrow keys, Home/End move between buttons). Pointer clicks do not move focus out of
 the editor, so the selection survives.
+
+## Writing assistant (experimental)
+
+The `ai` toolbar command integrates the browser's experimental on-device Prompt API (`LanguageModel`) when it is
+already usable. It is disabled by default:
+
+```js
+box.options = { ...box.options, writingAssistant: "auto" };
+```
+
+```html
+<rich-text toolbar="bold italic | link || undo redo | ai">…</rich-text>
+```
+
+`writingAssistant` accepts:
+
+- `false`: no assistant UI (default);
+- `"auto"`: use the native model only when `LanguageModel.availability()` is `available` and no known external
+  writing assistant is detected;
+- `"native"`: use the native model whenever it is available, even if an external assistant is detected.
+
+The button is not rendered when the capability is unavailable. Availability does not trigger a model download;
+`availability` values such as `downloadable` are treated as unavailable. No text is sent to the model merely by
+rendering or opening the menu: choosing Proofread, Rewrite, Shorten, Expand or entering a custom instruction is
+the explicit user action. The component makes no application network call and has no provider/key configuration.
+
+The returned fragment is shown in a preview before it is applied, passes through the same mandatory sanitizer as
+editor HTML, and is applied as a single undoable edit. Edits made while a request is running invalidate its
+answer. Invalid model output is rejected and reported with `richtext:assistanterror`.
+
+External-assistant detection is best effort. Grammit is currently recognized through its stable Chrome extension
+asset URL only to avoid showing competing assistants in `"auto"` mode; its private DOM is never driven. Detection is
+document-level and currently one-way for an editor instance: once Grammit is seen, the native assistant stays hidden.
 
 ## Theming
 
@@ -308,7 +345,8 @@ declaratively and exposes the instance as `element.richText` (or `await element.
 | `toolbarLabel`     | `"Formatting"`    | Accessible name of the toolbar.                                                                                             |
 | `suggestionsLabel` | `"Suggestions"`   | Accessible name of the suggestion popup.                                                                                    |
 | `suggestions`      | `[]`              | Suggestion providers (`trigger`, `search`, `kind`, `getLabel`, `getId`, `renderItem`, `insert`, `minChars`, `mentionType`). |
-| `requestLink`      | `window.prompt`   | `({ href, text, richText }) => string \| null \| Promise<…>`; `""` removes the link.                                        |
+| `requestLink`      | built-in panel    | `({ href, text, richText }) => string \| null \| Promise<…>`; `""` removes the link.                                        |
+| `writingAssistant` | `false`           | Experimental browser-native writing assistance: `false`, `"auto"` or `"native"`.                                            |
 
 | Method            | Description                                                              |
 | ----------------- | ------------------------------------------------------------------------ |
@@ -323,7 +361,7 @@ declaratively and exposes the instance as `element.richText` (or `await element.
 
 Events are dispatched on the textarea and bubble: native `input`/`change`, and `richtext:invalid`,
 `richtext:files`, `richtext:linkerror`, `richtext:mentionselect`, `richtext:mentionremove`,
-`richtext:suggestionerror`. The custom
+`richtext:suggestionerror`, `richtext:assistanterror`. The custom
 element dispatches `richtext:ready`. A rejected link dialog reports `richtext:linkerror` with `detail.error`;
 stale rejections are ignored. Invalid suggestion insertions report `richtext:suggestionerror` and leave the
 query and rows available for retry.

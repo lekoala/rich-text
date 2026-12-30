@@ -1,4 +1,5 @@
 import Squire from "squire-rte";
+import { LinkPanel } from "./link-panel.js";
 export type MentionInsert = {
     type: "mention";
     id: string;
@@ -69,11 +70,16 @@ export type RichTextOptions = {
         text: string;
         richText: RichText;
     }) => string | null | Promise<string | null>;
+    /**
+     * Native on-device writing assistance.
+     */
+    writingAssistant?: false | "auto" | "native";
 };
 /**
  * Small, opinionated Squire adapter. The supplied textarea remains the form-value owner.
  */
 export declare class RichText {
+    #private;
     source: HTMLTextAreaElement;
     /** @type {{
      * toolbar: string[],
@@ -81,7 +87,8 @@ export declare class RichText {
      * toolbarLabel: string,
      * suggestionsLabel: string,
      * suggestions: SuggestionProvider[],
-     * requestLink: (context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>
+     * requestLink: (context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>,
+     * writingAssistant: false | "auto" | "native",
      * }} */
     options: {
         toolbar: string[];
@@ -94,6 +101,7 @@ export declare class RichText {
             text: string;
             richText: RichText;
         }) => string | null | Promise<string | null>;
+        writingAssistant: false | "auto" | "native";
     };
     _controller: AbortController;
     /** @type {AbortController | null} */
@@ -138,6 +146,8 @@ export declare class RichText {
     _activeSuggestion: number;
     /** @type {(() => void) | null} */
     _stopSuggestionAutoUpdate: (() => void) | null;
+    /** @type {LinkPanel | null} */
+    linkPanel: LinkPanel | null;
     shell: HTMLDivElement;
     toolbar: HTMLDivElement;
     surface: HTMLDivElement;
@@ -241,6 +251,15 @@ export declare class RichText {
     _onToolbarClick(event: Event): Promise<void>;
     /** @param {string} command */
     _executeCommand(command: string): Promise<void>;
+    _cancelLinkRequest(): void;
+    _ensureLinkPanel(): void;
+    /**
+     * Default asynchronous link UI. The answer still goes through the same stale-request and href policy as a
+     * custom `requestLink` integration.
+     * @param {string} href
+     * @returns {Promise<string | null>}
+     */
+    _requestLinkWithPanel(href: string): Promise<string | null>;
     _toggleLink(): Promise<void>;
     _updateToolbarState(): void;
     /** @param {string} html */

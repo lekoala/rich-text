@@ -1,12 +1,21 @@
 /*** @lekoala/rich-text v0.3.0 - https://github.com/lekoala/rich-text ***/
 (() => {
+  var __esm = (fn, res, err) => () => {
+    if (fn)
+      try {
+        res = fn(fn = 0);
+      } catch (e) {
+        err = [e];
+      }
+    if (err)
+      throw err[0];
+    return res;
+  };
+
   // node_modules/@lekoala/floating/src/floating.js
   function crossAxisFor(side) {
     return side === "top" || side === "bottom" ? "x" : "y";
   }
-  var OPPOSITE = { top: "bottom", bottom: "top", left: "right", right: "left" };
-  var PLACEMENTS = new Set(Object.keys(OPPOSITE).flatMap((side) => [side, `${side}-start`, `${side}-end`]));
-  var COORDINATE_SPACES = new Set(["viewport", "document"]);
   function parsePlacement(placement) {
     if (!PLACEMENTS.has(placement))
       throw new TypeError(`Unknown placement: ${placement}`);
@@ -51,7 +60,6 @@
     }
     return "dir" in reference && reference.dir === "rtl";
   }
-  var STABLE_SCROLLBAR_MAX_WIDTH = 25;
   function getViewportBoundary(doc) {
     const win = doc.defaultView;
     if (!win)
@@ -120,8 +128,6 @@
     const rect = floating.getBoundingClientRect();
     return { width: width || rect.width, height: height || rect.height };
   }
-  var trackers = new WeakMap;
-  var TYPE_PRIORITY = { scroll: 0, resize: 1, "element-resize": 2 };
   function createTracker(doc) {
     const win = doc.defaultView;
     if (!win)
@@ -382,6 +388,764 @@
     };
     return reposition(reference, floating, options);
   }
+  var OPPOSITE, PLACEMENTS, COORDINATE_SPACES, STABLE_SCROLLBAR_MAX_WIDTH = 25, trackers, TYPE_PRIORITY;
+  var init_floating = __esm(() => {
+    OPPOSITE = { top: "bottom", bottom: "top", left: "right", right: "left" };
+    PLACEMENTS = new Set(Object.keys(OPPOSITE).flatMap((side) => [side, `${side}-start`, `${side}-end`]));
+    COORDINATE_SPACES = new Set(["viewport", "document"]);
+    trackers = new WeakMap;
+    TYPE_PRIORITY = { scroll: 0, resize: 1, "element-resize": 2 };
+  });
+
+  // src/panel.js
+  class AnchoredPanel {
+    constructor({
+      document: doc,
+      parent,
+      className,
+      label,
+      role = "dialog",
+      placement = "bottom-end",
+      onClose
+    }) {
+      this.document = doc;
+      this.onClose = onClose;
+      this.placement = placement;
+      this.element = doc.createElement("div");
+      this.element.className = className;
+      this.element.id = `rt-panel-${++uid}`;
+      this.element.setAttribute("role", role);
+      this.element.setAttribute("aria-label", label);
+      this.element.hidden = true;
+      if ("showPopover" in this.element)
+        this.element.setAttribute("popover", "manual");
+      parent.append(this.element);
+      this._anchor = null;
+      this._previousFocus = null;
+      this._stopUpdate = null;
+      this._controller = null;
+    }
+    get isOpen() {
+      return !this.element.hidden;
+    }
+    contains(node) {
+      return this.element.contains(node);
+    }
+    open(anchor, { focus = true } = {}) {
+      this.close("reopen");
+      this._anchor = anchor;
+      const active = this.document.activeElement;
+      this._previousFocus = active instanceof HTMLElement ? active : null;
+      this.element.hidden = false;
+      if (this.element.hasAttribute("popover")) {
+        try {
+          if (!this.element.matches(":popover-open"))
+            this.element.showPopover();
+        } catch {}
+      }
+      this._position();
+      this._startAutoUpdate();
+      this._controller = new AbortController;
+      const signal = this._controller.signal;
+      this.document.addEventListener("pointerdown", this, { capture: true, signal });
+      this.element.addEventListener("keydown", this, { signal });
+      if (focus)
+        this._focusInitial();
+    }
+    reanchor(anchor) {
+      if (!this.isOpen)
+        return;
+      this._anchor = anchor;
+      this._position();
+      this._startAutoUpdate();
+    }
+    close(reason = "programmatic", restoreFocus = reason === "escape") {
+      const wasOpen = this.isOpen;
+      const previous = this._previousFocus;
+      this._stopUpdate?.();
+      this._stopUpdate = null;
+      this._controller?.abort();
+      this._controller = null;
+      this._anchor = null;
+      this._previousFocus = null;
+      if (this.element.hasAttribute("popover")) {
+        try {
+          if (this.element.matches(":popover-open"))
+            this.element.hidePopover();
+        } catch {}
+      }
+      this.element.hidden = true;
+      if (restoreFocus && previous?.isConnected)
+        previous.focus();
+      if (wasOpen && reason !== "reopen")
+        this.onClose?.(reason);
+    }
+    destroy() {
+      this.close("destroy", false);
+      this.element.remove();
+    }
+    handleEvent(event) {
+      if (event.type === "keydown")
+        this._onKeydown(event);
+      else
+        this._onDocumentPointerdown(event);
+    }
+    _onDocumentPointerdown(event) {
+      const target = event.target;
+      if (!(target instanceof Node))
+        return;
+      if (this.element.contains(target))
+        return;
+      if (this._anchor?.contains(target))
+        return;
+      this.close("outside", false);
+    }
+    _onKeydown(event) {
+      if (event.key !== "Escape")
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.close("escape");
+    }
+    _startAutoUpdate() {
+      if (!this._anchor)
+        return;
+      this._stopUpdate?.();
+      this._stopUpdate = autoUpdate(this._anchor, this.element, () => this._position());
+    }
+    _position() {
+      if (!this._anchor)
+        return;
+      reposition(this._anchor, this.element, { placement: this.placement, distance: 4 });
+    }
+    _focusInitial() {
+      const target = this.element.querySelector("[data-panel-initial-focus], input, textarea, select, button, [tabindex]");
+      if (target instanceof HTMLElement)
+        target.focus();
+    }
+  }
+  var uid = 0;
+  var init_panel = __esm(() => {
+    init_floating();
+  });
+
+  // src/writing-assistant.js
+  function languageModel() {
+    return globalThis.LanguageModel ?? null;
+  }
+  async function hasNativeWritingAssistant(language) {
+    const model = languageModel();
+    if (!model)
+      return false;
+    try {
+      const availability = await model.availability({
+        expectedInputs: [{ type: "text", languages: [language] }],
+        expectedOutputs: [{ type: "text", languages: [language] }]
+      });
+      return availability === "available";
+    } catch {
+      return false;
+    }
+  }
+  function hasGrammit(root) {
+    return Boolean(root.querySelector('.editor-badge-toolbar img[src^="chrome-extension://pkfmoknmnkbidlniedaloiijibdpjjmm/"]'));
+  }
+  function mentionsPreserved(beforeHtml, afterHtml, doc) {
+    const identity = (html) => {
+      const template = doc.createElement("template");
+      template.innerHTML = html;
+      return [...template.content.querySelectorAll("[data-rt-mention]")].map((mention) => `${mention.getAttribute("data-rt-mention")}\x00${mention.getAttribute("data-id") ?? ""}\x00${mention.textContent?.trim() ?? ""}`);
+    };
+    const before = identity(beforeHtml);
+    const after = identity(afterHtml);
+    return before.length === after.length && before.every((value, index) => value === after[index]);
+  }
+  function hasAssistantContent(html, doc) {
+    const template = doc.createElement("template");
+    template.innerHTML = html;
+    return Boolean(template.content.textContent?.trim());
+  }
+  function extractAssistantHtml(output) {
+    let value = String(output ?? "").trim();
+    const fence = value.match(/^```(?:html)?\s*\n([\s\S]*?)\n```$/i);
+    if (fence)
+      value = fence[1].trim();
+    if (!value.startsWith("<") || !value.endsWith(">")) {
+      throw new Error("The writing assistant did not return an HTML fragment.");
+    }
+    const doc = globalThis.document;
+    if (doc) {
+      const template = doc.createElement("template");
+      template.innerHTML = value;
+      if (!template.content.firstElementChild)
+        throw new Error("The writing assistant did not return an HTML fragment.");
+      let hasBlock = false;
+      let hasLooseText = false;
+      for (const node of template.content.childNodes) {
+        if (node.nodeType === Node.COMMENT_NODE) {
+          throw new Error("The writing assistant returned text outside the HTML fragment.");
+        }
+        if (node.nodeType === Node.TEXT_NODE && node.textContent?.trim())
+          hasLooseText = true;
+        if (node.nodeType === Node.ELEMENT_NODE && /^(?:p|div|ul|ol|li|blockquote|section|article|h[1-6]|pre|table)$/i.test(node.localName)) {
+          hasBlock = true;
+        }
+      }
+      if (hasBlock && hasLooseText) {
+        throw new Error("The writing assistant returned text outside the HTML fragment.");
+      }
+    }
+    return value;
+  }
+
+  class NativeWritingAssistant {
+    constructor(language) {
+      this.language = language;
+      this._sessionPromises = new Set;
+      this._sessions = new Set;
+    }
+    async _session() {
+      const model = languageModel();
+      if (!model)
+        throw new Error("The native language model is unavailable.");
+      const promise = model.create({
+        expectedInputs: [{ type: "text", languages: [this.language] }],
+        expectedOutputs: [{ type: "text", languages: [this.language] }],
+        initialPrompts: [{ role: "system", content: SYSTEM_PROMPT }]
+      });
+      this._sessionPromises.add(promise);
+      try {
+        const session = await promise;
+        this._sessions.add(session);
+        return session;
+      } finally {
+        this._sessionPromises.delete(promise);
+      }
+    }
+    async transform(html, action, customInstruction, signal) {
+      const instruction = action === "custom" ? String(customInstruction ?? "").trim() : INSTRUCTIONS[action];
+      if (!instruction)
+        throw new Error("The writing assistant instruction is empty.");
+      const session = await this._session();
+      try {
+        const output = await session.prompt(`Instruction: ${instruction}
+
+HTML fragment:
+${html}`, {
+          signal
+        });
+        return extractAssistantHtml(output);
+      } finally {
+        this._sessions.delete(session);
+        session.destroy?.();
+      }
+    }
+    destroy() {
+      for (const promise of this._sessionPromises) {
+        promise.then((session) => session.destroy?.()).catch(() => {});
+      }
+      for (const session of this._sessions)
+        session.destroy?.();
+      this._sessionPromises.clear();
+      this._sessions.clear();
+    }
+  }
+
+  class WritingInstructionPanel {
+    constructor(parent) {
+      const doc = parent.ownerDocument;
+      this.panel = new AnchoredPanel({
+        document: doc,
+        parent,
+        className: "rt-panel rt-instruction-panel",
+        label: "Custom instruction",
+        onClose: (reason) => {
+          if (reason !== "submit")
+            this._settle(null);
+        }
+      });
+      const title = doc.createElement("div");
+      title.className = "rt-panel-title";
+      title.textContent = "Custom instruction";
+      this.form = doc.createElement("div");
+      this.form.className = "rt-panel-form";
+      this.input = doc.createElement("textarea");
+      this.input.className = "rt-panel-input rt-panel-textarea";
+      this.input.rows = 4;
+      this.input.placeholder = "Make this message more concise.";
+      this.input.dataset.panelInitialFocus = "";
+      this.input.setAttribute("aria-label", "Custom instruction");
+      const actions = doc.createElement("div");
+      actions.className = "rt-panel-actions";
+      const cancel = doc.createElement("button");
+      cancel.type = "button";
+      cancel.textContent = "Cancel";
+      const generate = doc.createElement("button");
+      generate.type = "button";
+      generate.className = "rt-panel-primary";
+      generate.textContent = "Generate";
+      actions.append(cancel, generate);
+      this.form.append(this.input, actions);
+      this.panel.element.append(title, this.form);
+      this._resolve = null;
+      const submit = () => {
+        const value = this.input.value.trim();
+        if (!value)
+          return;
+        this.panel.close("submit", true);
+        this._settle(value);
+      };
+      generate.addEventListener("click", submit);
+      this.input.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || event.isComposing || !(event.ctrlKey || event.metaKey))
+          return;
+        event.preventDefault();
+        submit();
+      });
+      cancel.addEventListener("click", () => this.panel.close("cancel", true));
+    }
+    request(anchor) {
+      this.panel.close("reopen", false);
+      this._settle(null);
+      const answer = new Promise((resolve) => {
+        this._resolve = resolve;
+      });
+      this.panel.open(anchor);
+      this.input.select();
+      return answer;
+    }
+    cancel() {
+      this.panel.close("cancel", false);
+      this._settle(null);
+    }
+    destroy() {
+      this._settle(null);
+      this.panel.destroy();
+    }
+    _settle(value) {
+      const resolve = this._resolve;
+      this._resolve = null;
+      resolve?.(value);
+    }
+  }
+
+  class WritingAssistant {
+    #host;
+    #mode;
+    #availability = "pending";
+    #external = false;
+    #contextFocusChecked = false;
+    #model = null;
+    #abort = null;
+    #request = 0;
+    #busy = false;
+    #pending = null;
+    #menuPanel = null;
+    #menu = null;
+    #menuAnchor = null;
+    #previewPanel = null;
+    #preview = null;
+    #instructionPanel = null;
+    #controller = new AbortController;
+    #disposed = false;
+    constructor(host, mode) {
+      this.#host = host;
+      this.#mode = mode;
+      const signal = this.#controller.signal;
+      host.shell.addEventListener("focusin", () => this.#onFocusIn(), { signal });
+      host.shell.addEventListener("focusout", () => {
+        queueMicrotask(() => {
+          if (this.#disposed)
+            return;
+          const active = this.#doc().activeElement;
+          if (active && this.#host.shell.contains(active))
+            return;
+          this.#closeMenu();
+        });
+      }, { signal });
+      host.shell.addEventListener("click", (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        const button = target?.closest("button[data-command]");
+        if (button instanceof HTMLButtonElement && this.#host.toolbar.contains(button) && button.dataset.command !== "ai") {
+          this.#closeMenu();
+        }
+      }, { capture: true, signal });
+      this.#refreshContext();
+      this.#setup();
+    }
+    get visible() {
+      return this.#availability === "available" && (this.#mode === "native" || !this.#external);
+    }
+    get busy() {
+      return this.#busy;
+    }
+    toggle() {
+      if (this.#menuPanel?.isOpen)
+        this.#closeMenu();
+      else
+        this.#openMenu();
+    }
+    invalidate() {
+      this.#cancelRequest();
+      this.#closePreview();
+    }
+    reset() {
+      this.#cancelRequest();
+      this.closeOverlays();
+    }
+    closeOverlays() {
+      this.#closeInstruction();
+      this.#closeMenu();
+      this.#closePreview();
+    }
+    reanchor(anchor) {
+      if (this.#instructionPanel?.panel.isOpen) {
+        if (anchor)
+          this.#instructionPanel.panel.reanchor(anchor);
+        else
+          this.#instructionPanel.panel.close("rebuild", false);
+      }
+      if (this.#previewPanel?.isOpen) {
+        if (anchor)
+          this.#previewPanel.reanchor(anchor);
+        else
+          this.#previewPanel.close("rebuild", false);
+      }
+      if (!this.#menuPanel?.isOpen || !this.#menu)
+        return;
+      if (!anchor) {
+        this.#closeMenu();
+        return;
+      }
+      if (this.#menuAnchor !== anchor)
+        this.#menuAnchor?.setAttribute("aria-expanded", "false");
+      this.#menuAnchor = anchor;
+      anchor.setAttribute("aria-controls", this.#menu.id);
+      anchor.setAttribute("aria-expanded", "true");
+      this.#menuPanel.reanchor(anchor);
+    }
+    dispose() {
+      if (this.#disposed)
+        return;
+      this.#disposed = true;
+      this.#cancelRequest();
+      this.closeOverlays();
+      this.#instructionPanel?.destroy();
+      this.#previewPanel?.destroy();
+      this.#menuPanel?.destroy();
+      this.#controller.abort();
+      this.#model?.destroy();
+    }
+    #doc() {
+      return this.#host.shell.ownerDocument;
+    }
+    #anchor() {
+      const button = this.#host.toolbar.querySelector('[data-command="ai"]');
+      return button instanceof HTMLButtonElement ? button : null;
+    }
+    #onFocusIn() {
+      if (this.#contextFocusChecked)
+        return;
+      this.#contextFocusChecked = true;
+      this.#refreshContext();
+    }
+    async #setup() {
+      try {
+        const language = this.#language();
+        const available = await hasNativeWritingAssistant(language);
+        if (this.#disposed)
+          return;
+        this.#availability = available ? "available" : "unavailable";
+        if (!available)
+          return;
+        this.#model = new NativeWritingAssistant(language);
+        this.#refreshContext();
+        if (this.visible)
+          this.#host.rebuildToolbar();
+      } catch {
+        if (!this.#disposed)
+          this.#availability = "unavailable";
+      }
+    }
+    #language() {
+      const source = this.#host.source;
+      const doc = source.ownerDocument;
+      const value = source.closest("[lang]")?.getAttribute("lang") || doc.documentElement.lang || "en";
+      return value.split("-")[0].toLowerCase() || "en";
+    }
+    #refreshContext() {
+      if (this.#mode !== "auto" || this.#external || !hasGrammit(this.#doc()))
+        return;
+      this.#external = true;
+      this.reset();
+      this.#host.rebuildToolbar();
+    }
+    #ensureUi() {
+      if (this.#menu && this.#previewPanel)
+        return;
+      const doc = this.#doc();
+      const menuPanel = new AnchoredPanel({
+        document: doc,
+        parent: this.#host.shell,
+        className: "rt-assistant-menu",
+        label: "Writing assistant actions",
+        role: "menu",
+        onClose: (reason) => {
+          const anchor = this.#menuAnchor;
+          anchor?.setAttribute("aria-expanded", "false");
+          this.#menuAnchor = null;
+          if (reason === "escape")
+            anchor?.focus();
+        }
+      });
+      const menu = menuPanel.element;
+      menu.id = `rt-assistant-menu-${++uid2}`;
+      for (const [action, label] of [
+        ["proofread", "Proofread"],
+        ["rewrite", "Rewrite"],
+        ["shorten", "Shorten"],
+        ["expand", "Expand"],
+        ["custom", "Custom instruction…"]
+      ]) {
+        const item = doc.createElement("button");
+        item.type = "button";
+        item.className = "rt-assistant-action";
+        item.dataset.assistantAction = action;
+        item.setAttribute("role", "menuitem");
+        item.textContent = label;
+        menu.append(item);
+      }
+      menu.addEventListener("mousedown", (event) => {
+        if (event.target instanceof Element && event.target.closest("button"))
+          event.preventDefault();
+      }, { signal: this.#controller.signal });
+      menu.addEventListener("keydown", (event) => this.#onMenuKeydown(event), {
+        signal: this.#controller.signal
+      });
+      menu.addEventListener("click", (event) => this.#onMenuClick(event), { signal: this.#controller.signal });
+      const previewPanel = new AnchoredPanel({
+        document: doc,
+        parent: this.#host.shell,
+        className: "rt-panel rt-assistant-preview",
+        label: "Writing assistant suggestion",
+        onClose: () => {
+          this.#pending = null;
+        }
+      });
+      const preview = previewPanel.element;
+      const meta = doc.createElement("div");
+      meta.className = "rt-assistant-meta";
+      meta.dataset.assistantMeta = "";
+      const content = doc.createElement("div");
+      content.className = "rt-assistant-content";
+      content.dataset.assistantContent = "";
+      const actions = doc.createElement("div");
+      actions.className = "rt-assistant-actions rt-panel-actions";
+      const apply = doc.createElement("button");
+      apply.type = "button";
+      apply.className = "rt-panel-primary";
+      apply.dataset.assistantApply = "";
+      apply.textContent = "Apply correction";
+      const dismiss = doc.createElement("button");
+      dismiss.type = "button";
+      dismiss.dataset.assistantDismiss = "";
+      dismiss.textContent = "Dismiss";
+      actions.append(apply, dismiss);
+      preview.append(meta, content, actions);
+      preview.addEventListener("click", (event) => this.#onPreviewClick(event), {
+        signal: this.#controller.signal
+      });
+      this.#instructionPanel = new WritingInstructionPanel(this.#host.shell);
+      this.#menuPanel = menuPanel;
+      this.#menu = menu;
+      this.#preview = preview;
+      this.#previewPanel = previewPanel;
+    }
+    #openMenu() {
+      if (!this.visible || this.#busy || !this.#host.editable())
+        return;
+      this.#host.closeTransientUI();
+      this.#closeInstruction();
+      this.#closePreview();
+      this.#ensureUi();
+      const menu = this.#menu;
+      const anchor = this.#anchor();
+      if (!menu || !anchor)
+        return;
+      this.#menuAnchor = anchor;
+      anchor.setAttribute("aria-controls", menu.id);
+      anchor.setAttribute("aria-expanded", "true");
+      this.#menuPanel?.open(anchor);
+    }
+    #closeMenu() {
+      this.#menuPanel?.close("programmatic", false);
+    }
+    #onMenuKeydown(event) {
+      const menu = this.#menu;
+      if (!menu)
+        return;
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key))
+        return;
+      const items = [...menu.querySelectorAll("button")].filter((item) => item instanceof HTMLButtonElement);
+      if (!items.length)
+        return;
+      let index = items.indexOf(event.target);
+      if (event.key === "Home")
+        index = 0;
+      else if (event.key === "End")
+        index = items.length - 1;
+      else
+        index = (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+      event.preventDefault();
+      items[index]?.focus();
+    }
+    #onMenuClick(event) {
+      const target = event.target instanceof Element ? event.target : null;
+      const action = target?.closest("[data-assistant-action]");
+      if (!(action instanceof HTMLElement) || !this.#menu?.contains(action))
+        return;
+      this.#closeMenu();
+      this.#host.focusEditor();
+      this.#run(action.dataset.assistantAction ?? "");
+    }
+    #onPreviewClick(event) {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target)
+        return;
+      if (target.closest("[data-assistant-apply]"))
+        this.#applyPreview();
+      else if (target.closest("[data-assistant-dismiss]"))
+        this.#dismissPreview();
+    }
+    #cancelRequest() {
+      this.#request += 1;
+      this.#abort?.abort();
+      this.#abort = null;
+      if (!this.#busy)
+        return;
+      this.#busy = false;
+      if (!this.#disposed)
+        this.#host.updateToolbar();
+    }
+    #closeInstruction() {
+      this.#instructionPanel?.cancel();
+    }
+    #requestInstruction() {
+      this.#ensureUi();
+      const anchor = this.#anchor();
+      if (!this.#instructionPanel || !anchor)
+        return Promise.resolve(null);
+      this.#host.closeTransientUI();
+      this.#closePreview();
+      return this.#instructionPanel.request(anchor);
+    }
+    async #run(action) {
+      if (!this.#model || !this.visible || !this.#host.editable() || this.#busy)
+        return;
+      let customInstruction;
+      if (action === "custom") {
+        customInstruction = await this.#requestInstruction();
+        if (!customInstruction?.trim() || this.#disposed || !this.#host.editable())
+          return;
+      }
+      this.#host.closeTransientUI();
+      const html = this.#host.getHTML();
+      if (!html.trim())
+        return;
+      const request = ++this.#request;
+      this.#abort?.abort();
+      const controller = new AbortController;
+      this.#abort = controller;
+      this.#busy = true;
+      this.#closePreview();
+      this.#host.updateToolbar();
+      try {
+        const corrected = await this.#model.transform(html, action, customInstruction, controller.signal);
+        if (this.#disposed || controller.signal.aborted || request !== this.#request)
+          return;
+        if (this.#host.getHTML() !== html)
+          return;
+        const sanitized = this.#host.sanitizeHTML(corrected);
+        const doc = this.#doc();
+        if (!hasAssistantContent(sanitized, doc)) {
+          throw new Error("The writing assistant returned an empty correction.");
+        }
+        if (!mentionsPreserved(html, sanitized, doc)) {
+          throw new Error("The writing assistant changed a structured mention.");
+        }
+        this.#pending = { action, html: sanitized, sourceHtml: html };
+        this.#showPreview();
+      } catch (error) {
+        if (!controller.signal.aborted && !this.#disposed)
+          this.#host.reportError(action, error);
+      } finally {
+        if (request === this.#request) {
+          this.#abort = null;
+          this.#busy = false;
+          if (!this.#disposed)
+            this.#host.updateToolbar();
+        }
+      }
+    }
+    #showPreview() {
+      const pending = this.#pending;
+      if (!pending)
+        return;
+      this.#ensureUi();
+      const preview = this.#preview;
+      const anchor = this.#anchor();
+      if (!preview || !anchor)
+        return;
+      const meta = preview.querySelector("[data-assistant-meta]");
+      const content = preview.querySelector("[data-assistant-content]");
+      if (meta)
+        meta.textContent = `${pending.action} · on your device`;
+      if (content) {
+        const template = this.#doc().createElement("template");
+        template.innerHTML = pending.html;
+        content.replaceChildren(template.content);
+      }
+      const active = this.#doc().activeElement;
+      const focusPreview = Boolean(active && (active === this.#host.surface || this.#host.toolbar.contains(active)));
+      this.#previewPanel?.open(anchor, { focus: focusPreview });
+    }
+    #closePreview() {
+      this.#pending = null;
+      this.#previewPanel?.close("programmatic", false);
+    }
+    #applyPreview() {
+      const pending = this.#pending;
+      if (!pending || !this.#host.editable())
+        return;
+      if (this.#host.getHTML() !== pending.sourceHtml) {
+        this.#closePreview();
+        return;
+      }
+      this.#closePreview();
+      this.#host.replaceHTML(pending.html);
+    }
+    #dismissPreview() {
+      this.#closePreview();
+      this.#host.focusEditor();
+    }
+  }
+  var uid2 = 0, SYSTEM_PROMPT = `You transform HTML fragments from a small rich text editor.
+Return only the transformed HTML fragment: no explanation, markdown, code fence or wrapper document.
+Preserve the existing tags, block structure, links and attributes as much as the instruction allows.
+Never remove or alter spans with data-rt-mention or their data-id attributes.
+For proofreading, edit text nodes only.`, INSTRUCTIONS;
+  var init_writing_assistant = __esm(() => {
+    init_panel();
+    INSTRUCTIONS = {
+      proofread: "Correct spelling, grammar and punctuation without rewriting the text unnecessarily.",
+      rewrite: "Rewrite the text clearly while preserving its meaning and approximate length.",
+      shorten: "Shorten the text while preserving its essential meaning.",
+      expand: "Expand the text with relevant detail while preserving its meaning and tone."
+    };
+  });
+
+  // src/rich-text.js
+  init_floating();
 
   // node_modules/squire-rte/dist/squire.mjs
   var gt = () => true;
@@ -2467,7 +3231,10 @@
     "undo",
     "redo"
   ];
-  var TOOLBAR_COMMANDS = new Set(DEFAULT_TOOLBAR.filter((entry) => entry !== TOOLBAR_SEPARATOR && entry !== TOOLBAR_END_SEPARATOR));
+  var TOOLBAR_COMMANDS = new Set([
+    ...DEFAULT_TOOLBAR.filter((entry) => entry !== TOOLBAR_SEPARATOR && entry !== TOOLBAR_END_SEPARATOR),
+    "ai"
+  ]);
   function normalizeToolbar(value) {
     if (value == null)
       return [...DEFAULT_TOOLBAR];
@@ -2563,6 +3330,101 @@
     const type = element.getAttribute("data-rt-mention") || "mention";
     const id = element.getAttribute("data-id") || "";
     return { type, id, label: element.textContent ?? "" };
+  }
+
+  // src/link-panel.js
+  init_panel();
+
+  class LinkPanel {
+    constructor(parent) {
+      const doc = parent.ownerDocument;
+      this.panel = new AnchoredPanel({
+        document: doc,
+        parent,
+        className: "rt-panel rt-link-panel",
+        label: "Link",
+        onClose: (reason) => {
+          if (reason !== "submit")
+            this._settle(null);
+        }
+      });
+      const title = doc.createElement("div");
+      title.className = "rt-panel-title";
+      title.textContent = "Link";
+      this.form = doc.createElement("div");
+      this.form.className = "rt-panel-form";
+      const field = doc.createElement("label");
+      field.className = "rt-panel-field";
+      const label = doc.createElement("span");
+      label.className = "rt-panel-label";
+      label.textContent = "URL";
+      this.input = doc.createElement("input");
+      this.input.className = "rt-panel-input";
+      this.input.type = "text";
+      this.input.inputMode = "url";
+      this.input.autocomplete = "off";
+      this.input.spellcheck = false;
+      this.input.placeholder = "https://";
+      this.input.dataset.panelInitialFocus = "";
+      field.append(label, this.input);
+      const actions = doc.createElement("div");
+      actions.className = "rt-panel-actions";
+      this.removeButton = doc.createElement("button");
+      this.removeButton.type = "button";
+      this.removeButton.textContent = "Remove";
+      const cancel = doc.createElement("button");
+      cancel.type = "button";
+      cancel.textContent = "Cancel";
+      const apply = doc.createElement("button");
+      apply.type = "button";
+      apply.className = "rt-panel-primary";
+      apply.textContent = "Apply";
+      actions.append(this.removeButton, cancel, apply);
+      this.form.append(field, actions);
+      this.panel.element.append(title, this.form);
+      this._resolve = null;
+      apply.addEventListener("click", () => this._submit(this.input.value));
+      this.input.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || event.isComposing)
+          return;
+        event.preventDefault();
+        this._submit(this.input.value);
+      });
+      this.removeButton.addEventListener("click", () => this._submit(""));
+      cancel.addEventListener("click", () => this.panel.close("cancel", true));
+    }
+    get isOpen() {
+      return this.panel.isOpen;
+    }
+    request(anchor, { href, canRemove }) {
+      this.panel.close("reopen", false);
+      this._settle(null);
+      this.input.value = href;
+      this.removeButton.hidden = !canRemove;
+      const answer = new Promise((resolve) => {
+        this._resolve = resolve;
+      });
+      this.panel.open(anchor);
+      this.input.select();
+      return answer;
+    }
+    cancel() {
+      this.panel.close("cancel", false);
+      this._settle(null);
+    }
+    destroy() {
+      this._settle(null);
+      this.panel.destroy();
+    }
+    _submit(value) {
+      this.panel.close("submit", false);
+      this._settle(value);
+    }
+    _settle(value) {
+      const resolve = this._resolve;
+      this._resolve = null;
+      resolve?.(value);
+    }
   }
 
   // node_modules/dompurify/dist/purify.es.mjs
@@ -5210,7 +6072,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     link: { label: "Link", text: "↗", toggle: "A" },
     blockquote: { label: "Quote", text: "❝", toggle: "BLOCKQUOTE" },
     undo: { label: "Undo", text: "↶" },
-    redo: { label: "Redo", text: "↷" }
+    redo: { label: "Redo", text: "↷" },
+    ai: { label: "Writing assistant", text: "✦" }
   };
   var NAVIGATION_KEYS = new Set([
     "ArrowDown",
@@ -5231,9 +6094,10 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   ]);
   var INVISIBLE_TEXT = /^[​﻿]*$/;
   var BLOCK_BOUNDARY = /^(?:ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BR|DD|DIV|DL|DT|FIGURE|FOOTER|H[1-6]|HEADER|HR|LI|OL|P|PRE|SECTION|UL)$/;
-  var uid = 0;
+  var uid3 = 0;
 
   class RichText {
+    #assistant = null;
     constructor(source, options = {}) {
       if (!(source instanceof HTMLTextAreaElement)) {
         throw new TypeError("RichText requires a textarea source.");
@@ -5245,7 +6109,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         toolbarLabel: options.toolbarLabel ?? "Formatting",
         suggestionsLabel: options.suggestionsLabel ?? "Suggestions",
         suggestions: options.suggestions ?? [],
-        requestLink: options.requestLink ?? defaultLinkRequest
+        requestLink: options.requestLink ?? defaultLinkRequest,
+        writingAssistant: options.writingAssistant ?? false
       };
       this._controller = new AbortController;
       this._contextController = null;
@@ -5271,6 +6136,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       this._suggestionProvider = null;
       this._activeSuggestion = 0;
       this._stopSuggestionAutoUpdate = null;
+      this.linkPanel = null;
       this.shell = source.ownerDocument.createElement("div");
       this.shell.className = "rt-shell";
       this.toolbar = source.ownerDocument.createElement("div");
@@ -5293,6 +6159,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       this._bind();
       this._setEditorHTML(source.value);
       this._syncEditableState();
+      this.#setupWritingAssistant();
     }
     get value() {
       return this.source.value;
@@ -5355,6 +6222,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       clearTimeout(this._resetTimer);
       this._suggestionAbort?.abort();
       this._stopSuggestionAutoUpdate?.();
+      this.#assistant?.dispose();
+      this.linkPanel?.destroy();
       this._controller.abort();
       this._contextController?.abort();
       this._sourceObserver?.disconnect();
@@ -5450,11 +6319,15 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       if (this._settingEditor)
         return;
       switch (event.type) {
-        case "input":
+        case "input": {
+          const before = this.source.value;
           this._syncFromEditor(true);
+          if (this.source.value !== before)
+            this.#assistant?.invalidate();
           if (!this._composing)
             this._updateSuggestion();
           break;
+        }
         case "pathChange":
           this._updateToolbarState();
           break;
@@ -5608,6 +6481,13 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     }
     _buildToolbar() {
       const doc = this.source.ownerDocument;
+      const active = doc.activeElement;
+      const activeCommand = active instanceof HTMLButtonElement && this.toolbar.contains(active) ? active.dataset.command : null;
+      const focusSession = this._focusSession;
+      const focusValue = this._focusValue;
+      const anchoredPanels = [];
+      if (this.linkPanel?.panel.isOpen)
+        anchoredPanels.push([this.linkPanel.panel, "link"]);
       this.toolbar.replaceChildren();
       const sections = toolbarSections(this.options.toolbar);
       for (const commands of sections.start) {
@@ -5627,7 +6507,33 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           this.toolbar.append(endSection);
       }
       this.toolbar.hidden = !this.toolbar.children.length;
-      this._syncToolbarTabStops();
+      if (this.squire)
+        this._updateToolbarState();
+      else
+        this._syncToolbarTabStops();
+      for (const [panel, command] of anchoredPanels) {
+        const anchor = [...this.toolbar.querySelectorAll("button[data-command]")].find((button) => button instanceof HTMLButtonElement && button.dataset.command === command && !button.disabled);
+        if (anchor instanceof HTMLButtonElement)
+          panel.reanchor(anchor);
+        else
+          panel.close("rebuild", false);
+      }
+      const aiAnchor = [...this.toolbar.querySelectorAll("button[data-command]")].find((button) => button instanceof HTMLButtonElement && button.dataset.command === "ai" && !button.disabled);
+      this.#assistant?.reanchor(aiAnchor instanceof HTMLButtonElement ? aiAnchor : null);
+      if (!activeCommand)
+        return;
+      const replacement = [...this.toolbar.querySelectorAll("button[data-command]")].find((button) => button instanceof HTMLButtonElement && button.dataset.command === activeCommand && !button.disabled);
+      const fallback = replacement instanceof HTMLButtonElement ? replacement : this._enabledToolbarButtons()[0] ?? null;
+      if (fallback) {
+        fallback.focus();
+        this._syncToolbarTabStops(fallback);
+        if (focusSession) {
+          this._focusSession = true;
+          this._focusValue = focusValue;
+        }
+      } else {
+        this.squire?.focus();
+      }
     }
     _buildToolbarGroup(commands) {
       const doc = this.source.ownerDocument;
@@ -5635,6 +6541,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       group.className = "rt-group";
       group.setAttribute("role", "group");
       for (const command of commands) {
+        if (command === "ai" && !this.#assistant?.visible)
+          continue;
         const config = BUTTONS[command];
         if (!config)
           continue;
@@ -5653,9 +6561,67 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           button.textContent = content ?? config.text;
         if (config.toggle)
           button.setAttribute("aria-pressed", "false");
+        if (command === "ai") {
+          button.setAttribute("aria-haspopup", "menu");
+          button.setAttribute("aria-expanded", "false");
+        }
         group.append(button);
       }
       return group.children.length ? group : null;
+    }
+    async #setupWritingAssistant() {
+      const mode = this.options.writingAssistant;
+      if (!mode)
+        return;
+      try {
+        await Promise.resolve().then(() => init_writing_assistant());
+        if (this._disposed)
+          return;
+        this.#assistant = new WritingAssistant({
+          shell: this.shell,
+          toolbar: this.toolbar,
+          surface: this.surface,
+          source: this.source,
+          editable: () => this.editable,
+          getHTML: () => this.source.value,
+          sanitizeHTML: (html) => this.#sanitizeHTML(html),
+          replaceHTML: (html) => this.#replaceDocumentHTML(html),
+          focusEditor: () => this.squire.focus(),
+          closeTransientUI: () => {
+            this._cancelLinkRequest();
+            this._closeSuggestions();
+          },
+          reportError: (action, error) => {
+            this.source.dispatchEvent(new CustomEvent("richtext:assistanterror", { bubbles: true, detail: { action, error } }));
+          },
+          rebuildToolbar: () => {
+            if (!this._disposed)
+              this._buildToolbar();
+          },
+          updateToolbar: () => {
+            if (!this._disposed)
+              this._updateToolbarState();
+          }
+        }, mode);
+      } catch {}
+    }
+    #sanitizeHTML(html) {
+      const container = this.source.ownerDocument.createElement("div");
+      container.append(sanitizeToDOMFragment(html, this.squire));
+      return container.innerHTML;
+    }
+    #replaceDocumentHTML(html) {
+      if (!this.editable)
+        return;
+      const range = this.source.ownerDocument.createRange();
+      range.selectNodeContents(this.surface);
+      this.squire.setSelection(range);
+      if (this.surface.querySelector("blockquote"))
+        this.squire.removeQuote();
+      range.selectNodeContents(this.surface);
+      this.squire.setSelection(range);
+      this.squire.insertHTML(html);
+      this.squire.focus();
     }
     _enabledToolbarButtons() {
       return [...this.toolbar.querySelectorAll("button:not(:disabled)")].filter((button) => button instanceof HTMLButtonElement);
@@ -5697,7 +6663,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       const button = event.target instanceof Element ? event.target.closest("button[data-command]") : null;
       if (!(button instanceof HTMLButtonElement) || button.disabled || !this.editable)
         return;
-      await this._executeCommand(button.dataset.command ?? "");
+      const command = button.dataset.command ?? "";
+      await this._executeCommand(command);
       if (!this._disposed)
         this._updateToolbarState();
     }
@@ -5720,7 +6687,11 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           editor.hasFormat("BLOCKQUOTE") ? editor.removeQuote() : editor.increaseQuoteLevel();
           break;
         case "link":
-          await this._toggleLink();
+          if (this.linkPanel?.isOpen) {
+            this._cancelLinkRequest();
+            editor.focus();
+          } else
+            await this._toggleLink();
           return;
         case "undo":
           editor.undo();
@@ -5728,10 +6699,33 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         case "redo":
           editor.redo();
           break;
+        case "ai":
+          this.#assistant?.toggle();
+          return;
         default:
           return;
       }
       editor.focus();
+    }
+    _cancelLinkRequest() {
+      this._linkRequest += 1;
+      this.linkPanel?.cancel();
+    }
+    _ensureLinkPanel() {
+      if (!this.linkPanel)
+        this.linkPanel = new LinkPanel(this.shell);
+    }
+    _requestLinkWithPanel(href) {
+      const button = this.toolbar.querySelector('[data-command="link"]');
+      if (!(button instanceof HTMLButtonElement))
+        return Promise.resolve(null);
+      this.#assistant?.closeOverlays();
+      this._closeSuggestions();
+      this._ensureLinkPanel();
+      return this.linkPanel.request(button, {
+        href,
+        canRemove: Boolean(href)
+      });
     }
     async _toggleLink() {
       const editor = this.squire;
@@ -5742,6 +6736,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       const href = link?.getAttribute("href") ?? "";
       const text = editor.getSelectedText();
       const request = ++this._linkRequest;
+      this.linkPanel?.cancel();
       let next;
       try {
         next = await this.options.requestLink({ href, text, richText: this });
@@ -5788,6 +6783,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           button.disabled = !this._canUndo || !this.editable;
         else if (command === "redo")
           button.disabled = !this._canRedo || !this.editable;
+        else if (command === "ai")
+          button.disabled = !this.editable || Boolean(this.#assistant?.busy);
         else
           button.disabled = !this.editable;
       }
@@ -5796,7 +6793,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     _setEditorHTML(html) {
       clearTimeout(this._resetTimer);
       this._resetPending = false;
-      this._linkRequest += 1;
+      this._cancelLinkRequest();
+      this.#assistant?.reset();
       this._closeSuggestions();
       this._settingEditor = true;
       try {
@@ -5848,7 +6846,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       if (!labelledBy.length) {
         for (const label of source.labels ?? []) {
           if (!label.id) {
-            const id = `rt-label-${++uid}`;
+            const id = `rt-label-${++uid3}`;
             label.id = id;
             this._generatedLabelIds.push({ label, id });
           }
@@ -5877,7 +6875,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       this.shell.toggleAttribute("data-disabled", disabled);
       this.shell.toggleAttribute("data-readonly", this.source.readOnly);
       if (!this.editable) {
-        this._linkRequest += 1;
+        this._cancelLinkRequest();
+        this.#assistant?.reset();
         this._closeSuggestions();
       }
       this._updateToolbarState();
@@ -5923,7 +6922,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       const doc = this.source.ownerDocument;
       const popup = doc.createElement("div");
       popup.className = "rt-suggestions";
-      popup.id = `rt-suggestions-${++uid}`;
+      popup.id = `rt-suggestions-${++uid3}`;
       popup.setAttribute("role", "listbox");
       popup.setAttribute("aria-label", this.options.suggestionsLabel);
       popup.hidden = true;
@@ -6247,8 +7246,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       }
     }
   }
-  function defaultLinkRequest({ href }) {
-    return window.prompt("Link URL", href || "https://");
+  function defaultLinkRequest({ href, richText }) {
+    return richText._requestLinkWithPanel(href);
   }
   function suggestionLabel(provider, item) {
     return String(provider.getLabel?.(item) ?? item?.label ?? item?.name ?? item ?? "");

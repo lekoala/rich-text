@@ -8,6 +8,8 @@ import {
   normalizeToolbar,
   toolbarSections,
 } from "./helpers.js";
+import { LinkPanel } from "./link-panel.js";
+import { AnchoredPanel } from "./panel.js";
 import { sanitizeToDOMFragment } from "./sanitize.js";
 
 /**
@@ -59,6 +61,7 @@ import { sanitizeToDOMFragment } from "./sanitize.js";
  * @property {string} [suggestionsLabel] Accessible name of the suggestion popup. Defaults to "Suggestions".
  * @property {SuggestionProvider[]} [suggestions]
  * @property {(context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>} [requestLink]
+ * @property {false | "auto" | "native"} [writingAssistant] Native on-device writing assistance.
  */
 
 /**
@@ -88,6 +91,7 @@ const BUTTONS = {
   blockquote: { label: "Quote", text: "❝", toggle: "BLOCKQUOTE" },
   undo: { label: "Undo", text: "↶" },
   redo: { label: "Redo", text: "↷" },
+  ai: { label: "Writing assistant", text: "✦" },
 };
 
 /** Keys that never modify the document; any other key may replace a non-collapsed selection. */
@@ -120,6 +124,9 @@ let uid = 0;
  * Small, opinionated Squire adapter. The supplied textarea remains the form-value owner.
  */
 export class RichText {
+  /** @type {import("./writing-assistant.js").WritingAssistant | null} */
+  #assistant = null;
+
   /**
    * @param {HTMLTextAreaElement} source
    * @param {RichTextOptions} [options]
@@ -136,7 +143,8 @@ export class RichText {
      * toolbarLabel: string,
      * suggestionsLabel: string,
      * suggestions: SuggestionProvider[],
-     * requestLink: (context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>
+     * requestLink: (context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>,
+     * writingAssistant: false | "auto" | "native",
      * }} */
     this.options = {
       toolbar: normalizeToolbar(options.toolbar),
@@ -145,6 +153,7 @@ export class RichText {
       suggestionsLabel: options.suggestionsLabel ?? "Suggestions",
       suggestions: options.suggestions ?? [],
       requestLink: options.requestLink ?? defaultLinkRequest,
+      writingAssistant: options.writingAssistant ?? false,
     };
 
     this._controller = new AbortController();
@@ -182,6 +191,8 @@ export class RichText {
     this._activeSuggestion = 0;
     /** @type {(() => void) | null} */
     this._stopSuggestionAutoUpdate = null;
+    /** @type {LinkPanel | null} */
+    this.linkPanel = null;
 
     this.shell = source.ownerDocument.createElement("div");
     this.shell.className = "rt-shell";
@@ -217,6 +228,7 @@ export class RichText {
     this._bind();
     this._setEditorHTML(source.value);
     this._syncEditableState();
+    this.#setupWritingAssistant();
   }
 
   /** @returns {string} */
@@ -311,6 +323,8 @@ export class RichText {
     clearTimeout(this._resetTimer);
     this._suggestionAbort?.abort();
     this._stopSuggestionAutoUpdate?.();
+    this.#assistant?.dispose();
+    this.linkPanel?.destroy();
     this._controller.abort();
     this._contextController?.abort();
     this._sourceObserver?.disconnect();
@@ -418,10 +432,13 @@ export class RichText {
   _onSquireEvent(event) {
     if (this._settingEditor) return;
     switch (event.type) {
-      case "input":
+      case "input": {
+        const before = this.source.value;
         this._syncFromEditor(true);
+        if (this.source.value !== before) this.#assistant?.invalidate();
         if (!this._composing) this._updateSuggestion();
         break;
+      }
       case "pathChange":
         this._updateToolbarState();
         break;
@@ -578,6 +595,14 @@ export class RichText {
 
   _buildToolbar() {
     const doc = this.source.ownerDocument;
+    const active = doc.activeElement;
+    const activeCommand =
+      active instanceof HTMLButtonElement && this.toolbar.contains(active) ? active.dataset.command : null;
+    const focusSession = this._focusSession;
+    const focusValue = this._focusValue;
+    /** @type {Array<[AnchoredPanel, string]>} */
+    const anchoredPanels = [];
+    if (this.linkPanel?.panel.isOpen) anchoredPanels.push([this.linkPanel.panel, "link"]);
     this.toolbar.replaceChildren();
     const sections = toolbarSections(this.options.toolbar);
     for (const commands of sections.start) {
@@ -594,7 +619,38 @@ export class RichText {
       if (endSection.children.length) this.toolbar.append(endSection);
     }
     this.toolbar.hidden = !this.toolbar.children.length;
-    this._syncToolbarTabStops();
+    if (this.squire) this._updateToolbarState();
+    else this._syncToolbarTabStops();
+    for (const [panel, command] of anchoredPanels) {
+      const anchor = [...this.toolbar.querySelectorAll("button[data-command]")].find(
+        (button) =>
+          button instanceof HTMLButtonElement && button.dataset.command === command && !button.disabled,
+      );
+      if (anchor instanceof HTMLButtonElement) panel.reanchor(anchor);
+      else panel.close("rebuild", false);
+    }
+    const aiAnchor = [...this.toolbar.querySelectorAll("button[data-command]")].find(
+      (button) => button instanceof HTMLButtonElement && button.dataset.command === "ai" && !button.disabled,
+    );
+    this.#assistant?.reanchor(aiAnchor instanceof HTMLButtonElement ? aiAnchor : null);
+    if (!activeCommand) return;
+    const replacement = [...this.toolbar.querySelectorAll("button[data-command]")].find(
+      (button) =>
+        button instanceof HTMLButtonElement && button.dataset.command === activeCommand && !button.disabled,
+    );
+    const fallback =
+      replacement instanceof HTMLButtonElement ? replacement : (this._enabledToolbarButtons()[0] ?? null);
+    if (fallback) {
+      fallback.focus();
+      this._syncToolbarTabStops(fallback);
+      // Replacing the focused button must not start a new focus session with the edited value as baseline.
+      if (focusSession) {
+        this._focusSession = true;
+        this._focusValue = focusValue;
+      }
+    } else {
+      this.squire?.focus();
+    }
   }
 
   /**
@@ -607,6 +663,7 @@ export class RichText {
     group.className = "rt-group";
     group.setAttribute("role", "group");
     for (const command of commands) {
+      if (command === "ai" && !this.#assistant?.visible) continue;
       const config = BUTTONS[command];
       if (!config) continue;
       const override = this.options.buttons[command] ?? {};
@@ -621,9 +678,81 @@ export class RichText {
       if (content instanceof Node) button.append(content);
       else button.textContent = content ?? config.text;
       if (config.toggle) button.setAttribute("aria-pressed", "false");
+      if (command === "ai") {
+        button.setAttribute("aria-haspopup", "menu");
+        button.setAttribute("aria-expanded", "false");
+      }
       group.append(button);
     }
     return group.children.length ? group : null;
+  }
+
+  async #setupWritingAssistant() {
+    const mode = this.options.writingAssistant;
+    if (!mode) return;
+    try {
+      const { WritingAssistant } = await import("./writing-assistant.js");
+      if (this._disposed) return;
+      this.#assistant = new WritingAssistant(
+        {
+          shell: this.shell,
+          toolbar: this.toolbar,
+          surface: this.surface,
+          source: this.source,
+          editable: () => this.editable,
+          getHTML: () => this.source.value,
+          sanitizeHTML: (html) => this.#sanitizeHTML(html),
+          replaceHTML: (html) => this.#replaceDocumentHTML(html),
+          focusEditor: () => this.squire.focus(),
+          closeTransientUI: () => {
+            this._cancelLinkRequest();
+            this._closeSuggestions();
+          },
+          reportError: (action, error) => {
+            this.source.dispatchEvent(
+              new CustomEvent("richtext:assistanterror", { bubbles: true, detail: { action, error } }),
+            );
+          },
+          rebuildToolbar: () => {
+            if (!this._disposed) this._buildToolbar();
+          },
+          updateToolbar: () => {
+            if (!this._disposed) this._updateToolbarState();
+          },
+        },
+        mode,
+      );
+    } catch {
+      // Native writing assistance is optional: a browser/module failure simply leaves the command hidden.
+    }
+  }
+
+  /**
+   * Sanitize an external whole-document fragment through the same mandatory policy as editor insertion.
+   * @param {string} html
+   * @returns {string}
+   */
+  #sanitizeHTML(html) {
+    const container = this.source.ownerDocument.createElement("div");
+    container.append(sanitizeToDOMFragment(html, this.squire));
+    return container.innerHTML;
+  }
+
+  /**
+   * Replace the whole document as one undoable edit. Container blocks must not capture the replacement:
+   * lifting quotes and reselecting the root happens before Squire's mutation observer coalesces the edit.
+   * @param {string} html
+   */
+  #replaceDocumentHTML(html) {
+    if (!this.editable) return;
+    const range = this.source.ownerDocument.createRange();
+    range.selectNodeContents(this.surface);
+    this.squire.setSelection(range);
+    if (this.surface.querySelector("blockquote")) this.squire.removeQuote();
+    range.selectNodeContents(this.surface);
+    this.squire.setSelection(range);
+    this.squire.insertHTML(html);
+    this.squire.focus();
   }
 
   /** @returns {HTMLButtonElement[]} */
@@ -673,7 +802,8 @@ export class RichText {
   async _onToolbarClick(event) {
     const button = event.target instanceof Element ? event.target.closest("button[data-command]") : null;
     if (!(button instanceof HTMLButtonElement) || button.disabled || !this.editable) return;
-    await this._executeCommand(button.dataset.command ?? "");
+    const command = button.dataset.command ?? "";
+    await this._executeCommand(command);
     if (!this._disposed) this._updateToolbarState();
   }
 
@@ -697,7 +827,10 @@ export class RichText {
         editor.hasFormat("BLOCKQUOTE") ? editor.removeQuote() : editor.increaseQuoteLevel();
         break;
       case "link":
-        await this._toggleLink();
+        if (this.linkPanel?.isOpen) {
+          this._cancelLinkRequest();
+          editor.focus();
+        } else await this._toggleLink();
         return;
       case "undo":
         editor.undo();
@@ -705,10 +838,40 @@ export class RichText {
       case "redo":
         editor.redo();
         break;
+      case "ai":
+        this.#assistant?.toggle();
+        return;
       default:
         return;
     }
     editor.focus();
+  }
+
+  _cancelLinkRequest() {
+    this._linkRequest += 1;
+    this.linkPanel?.cancel();
+  }
+
+  _ensureLinkPanel() {
+    if (!this.linkPanel) this.linkPanel = new LinkPanel(this.shell);
+  }
+
+  /**
+   * Default asynchronous link UI. The answer still goes through the same stale-request and href policy as a
+   * custom `requestLink` integration.
+   * @param {string} href
+   * @returns {Promise<string | null>}
+   */
+  _requestLinkWithPanel(href) {
+    const button = this.toolbar.querySelector('[data-command="link"]');
+    if (!(button instanceof HTMLButtonElement)) return Promise.resolve(null);
+    this.#assistant?.closeOverlays();
+    this._closeSuggestions();
+    this._ensureLinkPanel();
+    return /** @type {LinkPanel} */ (this.linkPanel).request(button, {
+      href,
+      canRemove: Boolean(href),
+    });
   }
 
   async _toggleLink() {
@@ -721,6 +884,7 @@ export class RichText {
     const href = link?.getAttribute("href") ?? "";
     const text = editor.getSelectedText();
     const request = ++this._linkRequest;
+    this.linkPanel?.cancel();
     let next;
     try {
       next = await this.options.requestLink({ href, text, richText: this });
@@ -773,6 +937,7 @@ export class RichText {
       if (config?.toggle) button.setAttribute("aria-pressed", String(this.squire.hasFormat(config.toggle)));
       if (command === "undo") button.disabled = !this._canUndo || !this.editable;
       else if (command === "redo") button.disabled = !this._canRedo || !this.editable;
+      else if (command === "ai") button.disabled = !this.editable || Boolean(this.#assistant?.busy);
       else button.disabled = !this.editable;
     }
     this._syncToolbarTabStops();
@@ -783,7 +948,8 @@ export class RichText {
     // A content replacement made after a reset wins over the pending reset sync.
     clearTimeout(this._resetTimer);
     this._resetPending = false;
-    this._linkRequest += 1;
+    this._cancelLinkRequest();
+    this.#assistant?.reset();
     this._closeSuggestions();
     this._settingEditor = true;
     try {
@@ -878,7 +1044,8 @@ export class RichText {
     this.shell.toggleAttribute("data-readonly", this.source.readOnly);
     if (!this.editable) {
       // Re-enabling the editor must not revive a link answer requested before it became non-editable.
-      this._linkRequest += 1;
+      this._cancelLinkRequest();
+      this.#assistant?.reset();
       this._closeSuggestions();
     }
     this._updateToolbarState();
@@ -1350,9 +1517,9 @@ export class RichText {
   }
 }
 
-/** @param {{ href: string }} context */
-function defaultLinkRequest({ href }) {
-  return window.prompt("Link URL", href || "https://");
+/** @param {{ href: string, richText: RichText }} context */
+function defaultLinkRequest({ href, richText }) {
+  return richText._requestLinkWithPanel(href);
 }
 
 /** @param {SuggestionProvider} provider @param {any} item @returns {string} */

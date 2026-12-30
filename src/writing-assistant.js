@@ -1,0 +1,740 @@
+import { AnchoredPanel } from "./panel.js";
+
+let uid = 0;
+
+const SYSTEM_PROMPT = `You transform HTML fragments from a small rich text editor.
+Return only the transformed HTML fragment: no explanation, markdown, code fence or wrapper document.
+Preserve the existing tags, block structure, links and attributes as much as the instruction allows.
+Never remove or alter spans with data-rt-mention or their data-id attributes.
+For proofreading, edit text nodes only.`;
+
+const INSTRUCTIONS = {
+  proofread: "Correct spelling, grammar and punctuation without rewriting the text unnecessarily.",
+  rewrite: "Rewrite the text clearly while preserving its meaning and approximate length.",
+  shorten: "Shorten the text while preserving its essential meaning.",
+  expand: "Expand the text with relevant detail while preserving its meaning and tone.",
+};
+
+/** @returns {any | null} */
+function languageModel() {
+  return /** @type {any} */ (globalThis).LanguageModel ?? null;
+}
+
+/**
+ * Native writing assistance is shown only when the model is already usable: `downloadable` would otherwise
+ * turn a toolbar click into a potentially large browser download.
+ * @param {string} language
+ * @returns {Promise<boolean>}
+ */
+async function hasNativeWritingAssistant(language) {
+  const model = languageModel();
+  if (!model) return false;
+  try {
+    const availability = await model.availability({
+      expectedInputs: [{ type: "text", languages: [language] }],
+      expectedOutputs: [{ type: "text", languages: [language] }],
+    });
+    return availability === "available";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Best-effort detection of the Grammit extension toolbar. This only avoids duplicate assistants; it is never
+ * used to drive the extension's private DOM.
+ * @param {Document | HTMLElement} root
+ * @returns {boolean}
+ */
+function hasGrammit(root) {
+  return Boolean(
+    root.querySelector(
+      '.editor-badge-toolbar img[src^="chrome-extension://pkfmoknmnkbidlniedaloiijibdpjjmm/"]',
+    ),
+  );
+}
+
+/**
+ * Mention identity (`type + id`) is structural and must survive every transformation.
+ * @param {string} beforeHtml
+ * @param {string} afterHtml
+ * @param {Document} doc
+ * @returns {boolean}
+ */
+function mentionsPreserved(beforeHtml, afterHtml, doc) {
+  /** @param {string} html */
+  const identity = (html) => {
+    const template = doc.createElement("template");
+    template.innerHTML = html;
+    return [...template.content.querySelectorAll("[data-rt-mention]")].map(
+      (mention) =>
+        `${mention.getAttribute("data-rt-mention")}\0${mention.getAttribute("data-id") ?? ""}\0${mention.textContent?.trim() ?? ""}`,
+    );
+  };
+  const before = identity(beforeHtml);
+  const after = identity(afterHtml);
+  return before.length === after.length && before.every((value, index) => value === after[index]);
+}
+
+/**
+ * The vocabulary is text-first: a correction without meaningful text is not a valid transformation of a non-empty draft.
+ * @param {string} html
+ * @param {Document} doc
+ * @returns {boolean}
+ */
+function hasAssistantContent(html, doc) {
+  const template = doc.createElement("template");
+  template.innerHTML = html;
+  return Boolean(template.content.textContent?.trim());
+}
+
+/**
+ * The model is instructed to return a fragment only. Reject conversational output rather than inserting it.
+ * @param {string} output
+ * @returns {string}
+ */
+export function extractAssistantHtml(output) {
+  let value = String(output ?? "").trim();
+  const fence = value.match(/^```(?:html)?\s*\n([\s\S]*?)\n```$/i);
+  if (fence) value = fence[1].trim();
+  if (!value.startsWith("<") || !value.endsWith(">")) {
+    throw new Error("The writing assistant did not return an HTML fragment.");
+  }
+  const doc = globalThis.document;
+  if (doc) {
+    const template = doc.createElement("template");
+    template.innerHTML = value;
+    if (!template.content.firstElementChild)
+      throw new Error("The writing assistant did not return an HTML fragment.");
+    let hasBlock = false;
+    let hasLooseText = false;
+    for (const node of template.content.childNodes) {
+      if (node.nodeType === Node.COMMENT_NODE) {
+        throw new Error("The writing assistant returned text outside the HTML fragment.");
+      }
+      if (node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) hasLooseText = true;
+      if (
+        node.nodeType === Node.ELEMENT_NODE &&
+        /^(?:p|div|ul|ol|li|blockquote|section|article|h[1-6]|pre|table)$/i.test(
+          /** @type {Element} */ (node).localName,
+        )
+      ) {
+        hasBlock = true;
+      }
+    }
+    if (hasBlock && hasLooseText) {
+      throw new Error("The writing assistant returned text outside the HTML fragment.");
+    }
+  }
+  return value;
+}
+
+class NativeWritingAssistant {
+  /** @param {string} language */
+  constructor(language) {
+    this.language = language;
+    /** @type {Set<Promise<any>>} */
+    this._sessionPromises = new Set();
+    /** @type {Set<any>} */
+    this._sessions = new Set();
+  }
+
+  /** @returns {Promise<any>} */
+  async _session() {
+    const model = languageModel();
+    if (!model) throw new Error("The native language model is unavailable.");
+    const promise = model.create({
+      expectedInputs: [{ type: "text", languages: [this.language] }],
+      expectedOutputs: [{ type: "text", languages: [this.language] }],
+      initialPrompts: [{ role: "system", content: SYSTEM_PROMPT }],
+    });
+    this._sessionPromises.add(promise);
+    try {
+      const session = await promise;
+      this._sessions.add(session);
+      return session;
+    } finally {
+      this._sessionPromises.delete(promise);
+    }
+  }
+
+  /**
+   * @param {string} html
+   * @param {string} action
+   * @param {string} [customInstruction]
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<string>}
+   */
+  async transform(html, action, customInstruction, signal) {
+    const instruction =
+      action === "custom"
+        ? String(customInstruction ?? "").trim()
+        : INSTRUCTIONS[/** @type {keyof typeof INSTRUCTIONS} */ (action)];
+    if (!instruction) throw new Error("The writing assistant instruction is empty.");
+    const session = await this._session();
+    try {
+      const output = await session.prompt(`Instruction: ${instruction}\n\nHTML fragment:\n${html}`, {
+        signal,
+      });
+      return extractAssistantHtml(output);
+    } finally {
+      this._sessions.delete(session);
+      session.destroy?.();
+    }
+  }
+
+  destroy() {
+    for (const promise of this._sessionPromises) {
+      promise.then((session) => session.destroy?.()).catch(() => {});
+    }
+    for (const session of this._sessions) session.destroy?.();
+    this._sessionPromises.clear();
+    this._sessions.clear();
+  }
+}
+
+/** Internal form panel for a custom writing instruction. */
+class WritingInstructionPanel {
+  /** @param {HTMLElement} parent */
+  constructor(parent) {
+    const doc = parent.ownerDocument;
+    this.panel = new AnchoredPanel({
+      document: doc,
+      parent,
+      className: "rt-panel rt-instruction-panel",
+      label: "Custom instruction",
+      onClose: (reason) => {
+        if (reason !== "submit") this._settle(null);
+      },
+    });
+
+    const title = doc.createElement("div");
+    title.className = "rt-panel-title";
+    title.textContent = "Custom instruction";
+    this.form = doc.createElement("div");
+    this.form.className = "rt-panel-form";
+    this.input = doc.createElement("textarea");
+    this.input.className = "rt-panel-input rt-panel-textarea";
+    this.input.rows = 4;
+    this.input.placeholder = "Make this message more concise.";
+    this.input.dataset.panelInitialFocus = "";
+    this.input.setAttribute("aria-label", "Custom instruction");
+
+    const actions = doc.createElement("div");
+    actions.className = "rt-panel-actions";
+    const cancel = doc.createElement("button");
+    cancel.type = "button";
+    cancel.textContent = "Cancel";
+    const generate = doc.createElement("button");
+    generate.type = "button";
+    generate.className = "rt-panel-primary";
+    generate.textContent = "Generate";
+    actions.append(cancel, generate);
+    this.form.append(this.input, actions);
+    this.panel.element.append(title, this.form);
+
+    /** @type {((value: string | null) => void) | null} */
+    this._resolve = null;
+    const submit = () => {
+      const value = this.input.value.trim();
+      if (!value) return;
+      this.panel.close("submit", true);
+      this._settle(value);
+    };
+    generate.addEventListener("click", submit);
+    this.input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.isComposing || !(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      submit();
+    });
+    cancel.addEventListener("click", () => this.panel.close("cancel", true));
+  }
+
+  /**
+   * @param {HTMLElement} anchor
+   * @returns {Promise<string | null>}
+   */
+  request(anchor) {
+    this.panel.close("reopen", false);
+    this._settle(null);
+    const answer = new Promise((resolve) => {
+      this._resolve = resolve;
+    });
+    this.panel.open(anchor);
+    this.input.select();
+    return answer;
+  }
+
+  cancel() {
+    this.panel.close("cancel", false);
+    this._settle(null);
+  }
+
+  destroy() {
+    this._settle(null);
+    this.panel.destroy();
+  }
+
+  /** @param {string | null} value */
+  _settle(value) {
+    const resolve = this._resolve;
+    this._resolve = null;
+    resolve?.(value);
+  }
+}
+
+/**
+ * Integration surface supplied by the editor. The controller owns assistant state and UI; these hooks are the
+ * only editing operations it may perform.
+ * @typedef {Object} WritingAssistantHost
+ * @property {HTMLElement} shell
+ * @property {HTMLElement} toolbar
+ * @property {HTMLElement} surface
+ * @property {HTMLTextAreaElement} source
+ * @property {() => boolean} editable
+ * @property {() => string} getHTML
+ * @property {(html: string) => string} sanitizeHTML
+ * @property {(html: string) => void} replaceHTML
+ * @property {() => void} focusEditor
+ * @property {() => void} closeTransientUI
+ * @property {(action: string, error: unknown) => void} reportError
+ * @property {() => void} rebuildToolbar
+ * @property {() => void} updateToolbar
+ */
+
+/** Self-contained controller for the optional browser-native writing assistant. */
+export class WritingAssistant {
+  /** @type {WritingAssistantHost} */
+  #host;
+  /** @type {"auto" | "native"} */
+  #mode;
+  /** @type {"pending" | "available" | "unavailable"} */
+  #availability = "pending";
+  #external = false;
+  #contextFocusChecked = false;
+  /** @type {NativeWritingAssistant | null} */
+  #model = null;
+  /** @type {AbortController | null} */
+  #abort = null;
+  #request = 0;
+  #busy = false;
+  /** @type {{ action: string, html: string, sourceHtml: string } | null} */
+  #pending = null;
+  /** @type {AnchoredPanel | null} */
+  #menuPanel = null;
+  /** @type {HTMLDivElement | null} */
+  #menu = null;
+  /** @type {HTMLButtonElement | null} */
+  #menuAnchor = null;
+  /** @type {AnchoredPanel | null} */
+  #previewPanel = null;
+  /** @type {HTMLDivElement | null} */
+  #preview = null;
+  /** @type {WritingInstructionPanel | null} */
+  #instructionPanel = null;
+  #controller = new AbortController();
+  #disposed = false;
+
+  /**
+   * @param {WritingAssistantHost} host
+   * @param {"auto" | "native"} mode
+   */
+  constructor(host, mode) {
+    this.#host = host;
+    this.#mode = mode;
+    const signal = this.#controller.signal;
+    host.shell.addEventListener("focusin", () => this.#onFocusIn(), { signal });
+    host.shell.addEventListener(
+      "focusout",
+      () => {
+        queueMicrotask(() => {
+          if (this.#disposed) return;
+          const active = this.#doc().activeElement;
+          if (active && this.#host.shell.contains(active)) return;
+          this.#closeMenu();
+        });
+      },
+      { signal },
+    );
+    host.shell.addEventListener(
+      "click",
+      (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        const button = target?.closest("button[data-command]");
+        if (
+          button instanceof HTMLButtonElement &&
+          this.#host.toolbar.contains(button) &&
+          button.dataset.command !== "ai"
+        ) {
+          this.#closeMenu();
+        }
+      },
+      { capture: true, signal },
+    );
+    this.#refreshContext();
+    void this.#setup();
+  }
+
+  /** @returns {boolean} */
+  get visible() {
+    return this.#availability === "available" && (this.#mode === "native" || !this.#external);
+  }
+
+  /** @returns {boolean} */
+  get busy() {
+    return this.#busy;
+  }
+
+  toggle() {
+    if (this.#menuPanel?.isOpen) this.#closeMenu();
+    else this.#openMenu();
+  }
+
+  /** Cancel stale model work after an edit without closing input UI the user may still be using. */
+  invalidate() {
+    this.#cancelRequest();
+    this.#closePreview();
+  }
+
+  /** Cancel model work and close transient UI after content replacement or a readonly/disabled transition. */
+  reset() {
+    this.#cancelRequest();
+    this.closeOverlays();
+  }
+
+  /** Close menus and panels without cancelling an in-flight model answer. */
+  closeOverlays() {
+    this.#closeInstruction();
+    this.#closeMenu();
+    this.#closePreview();
+  }
+
+  /** @param {HTMLButtonElement | null} anchor */
+  reanchor(anchor) {
+    if (this.#instructionPanel?.panel.isOpen) {
+      if (anchor) this.#instructionPanel.panel.reanchor(anchor);
+      else this.#instructionPanel.panel.close("rebuild", false);
+    }
+    if (this.#previewPanel?.isOpen) {
+      if (anchor) this.#previewPanel.reanchor(anchor);
+      else this.#previewPanel.close("rebuild", false);
+    }
+    if (!this.#menuPanel?.isOpen || !this.#menu) return;
+    if (!anchor) {
+      this.#closeMenu();
+      return;
+    }
+    if (this.#menuAnchor !== anchor) this.#menuAnchor?.setAttribute("aria-expanded", "false");
+    this.#menuAnchor = anchor;
+    anchor.setAttribute("aria-controls", this.#menu.id);
+    anchor.setAttribute("aria-expanded", "true");
+    this.#menuPanel.reanchor(anchor);
+  }
+
+  dispose() {
+    if (this.#disposed) return;
+    this.#disposed = true;
+    this.#cancelRequest();
+    this.closeOverlays();
+    this.#instructionPanel?.destroy();
+    this.#previewPanel?.destroy();
+    this.#menuPanel?.destroy();
+    this.#controller.abort();
+    this.#model?.destroy();
+  }
+
+  /** @returns {Document} */
+  #doc() {
+    return this.#host.shell.ownerDocument;
+  }
+
+  /** @returns {HTMLButtonElement | null} */
+  #anchor() {
+    const button = this.#host.toolbar.querySelector('[data-command="ai"]');
+    return button instanceof HTMLButtonElement ? button : null;
+  }
+
+  #onFocusIn() {
+    if (this.#contextFocusChecked) return;
+    this.#contextFocusChecked = true;
+    this.#refreshContext();
+  }
+
+  async #setup() {
+    try {
+      const language = this.#language();
+      const available = await hasNativeWritingAssistant(language);
+      if (this.#disposed) return;
+      this.#availability = available ? "available" : "unavailable";
+      if (!available) return;
+      this.#model = new NativeWritingAssistant(language);
+      this.#refreshContext();
+      if (this.visible) this.#host.rebuildToolbar();
+    } catch {
+      if (!this.#disposed) this.#availability = "unavailable";
+    }
+  }
+
+  /** @returns {string} */
+  #language() {
+    const source = this.#host.source;
+    const doc = source.ownerDocument;
+    const value = source.closest("[lang]")?.getAttribute("lang") || doc.documentElement.lang || "en";
+    return value.split("-")[0].toLowerCase() || "en";
+  }
+
+  #refreshContext() {
+    if (this.#mode !== "auto" || this.#external || !hasGrammit(this.#doc())) return;
+    this.#external = true;
+    this.reset();
+    this.#host.rebuildToolbar();
+  }
+
+  #ensureUi() {
+    if (this.#menu && this.#previewPanel) return;
+    const doc = this.#doc();
+    const menuPanel = new AnchoredPanel({
+      document: doc,
+      parent: this.#host.shell,
+      className: "rt-assistant-menu",
+      label: "Writing assistant actions",
+      role: "menu",
+      onClose: (reason) => {
+        const anchor = this.#menuAnchor;
+        anchor?.setAttribute("aria-expanded", "false");
+        this.#menuAnchor = null;
+        if (reason === "escape") anchor?.focus();
+      },
+    });
+    const menu = /** @type {HTMLDivElement} */ (menuPanel.element);
+    menu.id = `rt-assistant-menu-${++uid}`;
+    for (const [action, label] of [
+      ["proofread", "Proofread"],
+      ["rewrite", "Rewrite"],
+      ["shorten", "Shorten"],
+      ["expand", "Expand"],
+      ["custom", "Custom instruction…"],
+    ]) {
+      const item = doc.createElement("button");
+      item.type = "button";
+      item.className = "rt-assistant-action";
+      item.dataset.assistantAction = action;
+      item.setAttribute("role", "menuitem");
+      item.textContent = label;
+      menu.append(item);
+    }
+    menu.addEventListener(
+      "mousedown",
+      (event) => {
+        if (event.target instanceof Element && event.target.closest("button")) event.preventDefault();
+      },
+      { signal: this.#controller.signal },
+    );
+    menu.addEventListener("keydown", (event) => this.#onMenuKeydown(/** @type {KeyboardEvent} */ (event)), {
+      signal: this.#controller.signal,
+    });
+    menu.addEventListener("click", (event) => this.#onMenuClick(event), { signal: this.#controller.signal });
+
+    const previewPanel = new AnchoredPanel({
+      document: doc,
+      parent: this.#host.shell,
+      className: "rt-panel rt-assistant-preview",
+      label: "Writing assistant suggestion",
+      onClose: () => {
+        this.#pending = null;
+      },
+    });
+    const preview = /** @type {HTMLDivElement} */ (previewPanel.element);
+    const meta = doc.createElement("div");
+    meta.className = "rt-assistant-meta";
+    meta.dataset.assistantMeta = "";
+    const content = doc.createElement("div");
+    content.className = "rt-assistant-content";
+    content.dataset.assistantContent = "";
+    const actions = doc.createElement("div");
+    actions.className = "rt-assistant-actions rt-panel-actions";
+    const apply = doc.createElement("button");
+    apply.type = "button";
+    apply.className = "rt-panel-primary";
+    apply.dataset.assistantApply = "";
+    apply.textContent = "Apply correction";
+    const dismiss = doc.createElement("button");
+    dismiss.type = "button";
+    dismiss.dataset.assistantDismiss = "";
+    dismiss.textContent = "Dismiss";
+    actions.append(apply, dismiss);
+    preview.append(meta, content, actions);
+    preview.addEventListener("click", (event) => this.#onPreviewClick(event), {
+      signal: this.#controller.signal,
+    });
+
+    this.#instructionPanel = new WritingInstructionPanel(this.#host.shell);
+    this.#menuPanel = menuPanel;
+    this.#menu = menu;
+    this.#preview = preview;
+    this.#previewPanel = previewPanel;
+  }
+
+  #openMenu() {
+    if (!this.visible || this.#busy || !this.#host.editable()) return;
+    this.#host.closeTransientUI();
+    this.#closeInstruction();
+    this.#closePreview();
+    this.#ensureUi();
+    const menu = this.#menu;
+    const anchor = this.#anchor();
+    if (!menu || !anchor) return;
+    this.#menuAnchor = anchor;
+    anchor.setAttribute("aria-controls", menu.id);
+    anchor.setAttribute("aria-expanded", "true");
+    this.#menuPanel?.open(anchor);
+  }
+
+  #closeMenu() {
+    this.#menuPanel?.close("programmatic", false);
+  }
+
+  /** @param {KeyboardEvent} event */
+  #onMenuKeydown(event) {
+    const menu = this.#menu;
+    if (!menu) return;
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const items = [...menu.querySelectorAll("button")].filter((item) => item instanceof HTMLButtonElement);
+    if (!items.length) return;
+    let index = items.indexOf(/** @type {HTMLButtonElement} */ (event.target));
+    if (event.key === "Home") index = 0;
+    else if (event.key === "End") index = items.length - 1;
+    else index = (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    event.preventDefault();
+    items[index]?.focus();
+  }
+
+  /** @param {Event} event */
+  #onMenuClick(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    const action = target?.closest("[data-assistant-action]");
+    if (!(action instanceof HTMLElement) || !this.#menu?.contains(action)) return;
+    this.#closeMenu();
+    this.#host.focusEditor();
+    void this.#run(action.dataset.assistantAction ?? "");
+  }
+
+  /** @param {Event} event */
+  #onPreviewClick(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    if (target.closest("[data-assistant-apply]")) this.#applyPreview();
+    else if (target.closest("[data-assistant-dismiss]")) this.#dismissPreview();
+  }
+
+  #cancelRequest() {
+    this.#request += 1;
+    this.#abort?.abort();
+    this.#abort = null;
+    if (!this.#busy) return;
+    this.#busy = false;
+    if (!this.#disposed) this.#host.updateToolbar();
+  }
+
+  #closeInstruction() {
+    this.#instructionPanel?.cancel();
+  }
+
+  /** @returns {Promise<string | null>} */
+  #requestInstruction() {
+    this.#ensureUi();
+    const anchor = this.#anchor();
+    if (!this.#instructionPanel || !anchor) return Promise.resolve(null);
+    this.#host.closeTransientUI();
+    this.#closePreview();
+    return this.#instructionPanel.request(anchor);
+  }
+
+  /** @param {string} action */
+  async #run(action) {
+    if (!this.#model || !this.visible || !this.#host.editable() || this.#busy) return;
+    let customInstruction;
+    if (action === "custom") {
+      customInstruction = await this.#requestInstruction();
+      if (!customInstruction?.trim() || this.#disposed || !this.#host.editable()) return;
+    }
+    this.#host.closeTransientUI();
+    const html = this.#host.getHTML();
+    if (!html.trim()) return;
+
+    const request = ++this.#request;
+    this.#abort?.abort();
+    const controller = new AbortController();
+    this.#abort = controller;
+    this.#busy = true;
+    this.#closePreview();
+    this.#host.updateToolbar();
+
+    try {
+      const corrected = await this.#model.transform(html, action, customInstruction, controller.signal);
+      if (this.#disposed || controller.signal.aborted || request !== this.#request) return;
+      if (this.#host.getHTML() !== html) return;
+      const sanitized = this.#host.sanitizeHTML(corrected);
+      const doc = this.#doc();
+      if (!hasAssistantContent(sanitized, doc)) {
+        throw new Error("The writing assistant returned an empty correction.");
+      }
+      if (!mentionsPreserved(html, sanitized, doc)) {
+        throw new Error("The writing assistant changed a structured mention.");
+      }
+      this.#pending = { action, html: sanitized, sourceHtml: html };
+      this.#showPreview();
+    } catch (error) {
+      if (!controller.signal.aborted && !this.#disposed) this.#host.reportError(action, error);
+    } finally {
+      if (request === this.#request) {
+        this.#abort = null;
+        this.#busy = false;
+        if (!this.#disposed) this.#host.updateToolbar();
+      }
+    }
+  }
+
+  #showPreview() {
+    const pending = this.#pending;
+    if (!pending) return;
+    this.#ensureUi();
+    const preview = this.#preview;
+    const anchor = this.#anchor();
+    if (!preview || !anchor) return;
+    const meta = preview.querySelector("[data-assistant-meta]");
+    const content = preview.querySelector("[data-assistant-content]");
+    if (meta) meta.textContent = `${pending.action} · on your device`;
+    if (content) {
+      const template = this.#doc().createElement("template");
+      template.innerHTML = pending.html;
+      content.replaceChildren(template.content);
+    }
+    const active = this.#doc().activeElement;
+    const focusPreview = Boolean(
+      active && (active === this.#host.surface || this.#host.toolbar.contains(active)),
+    );
+    this.#previewPanel?.open(anchor, { focus: focusPreview });
+  }
+
+  #closePreview() {
+    this.#pending = null;
+    this.#previewPanel?.close("programmatic", false);
+  }
+
+  #applyPreview() {
+    const pending = this.#pending;
+    if (!pending || !this.#host.editable()) return;
+    if (this.#host.getHTML() !== pending.sourceHtml) {
+      this.#closePreview();
+      return;
+    }
+    this.#closePreview();
+    this.#host.replaceHTML(pending.html);
+  }
+
+  #dismissPreview() {
+    this.#closePreview();
+    this.#host.focusEditor();
+  }
+}

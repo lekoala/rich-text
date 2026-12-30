@@ -9,7 +9,7 @@ import {
 
 describe("normalizeToolbar", () => {
   test("keeps known unique commands", () => {
-    expect(normalizeToolbar("bold italic bold nope")).toEqual(["bold", "italic"]);
+    expect(normalizeToolbar("bold italic bold nope ai")).toEqual(["bold", "italic", "ai"]);
   });
 
   test("supports none", () => {
