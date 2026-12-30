@@ -80,10 +80,20 @@
       template.innerHTML = value;
       if (!template.content.firstElementChild)
         throw new Error("The writing assistant did not return an HTML fragment.");
+      let hasBlock = false;
+      let hasLooseText = false;
       for (const node of template.content.childNodes) {
         if (node.nodeType === Node.COMMENT_NODE) {
           throw new Error("The writing assistant returned text outside the HTML fragment.");
         }
+        if (node.nodeType === Node.TEXT_NODE && node.textContent?.trim())
+          hasLooseText = true;
+        if (node.nodeType === Node.ELEMENT_NODE && /^(?:p|div|ul|ol|li|blockquote|section|article|h[1-6]|pre|table)$/i.test(node.localName)) {
+          hasBlock = true;
+        }
+      }
+      if (hasBlock && hasLooseText) {
+        throw new Error("The writing assistant returned text outside the HTML fragment.");
       }
     }
     return value;
