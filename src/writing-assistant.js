@@ -103,10 +103,7 @@ export function extractAssistantHtml(output) {
     if (!template.content.firstElementChild)
       throw new Error("The writing assistant did not return an HTML fragment.");
     for (const node of template.content.childNodes) {
-      if (
-        node.nodeType === Node.COMMENT_NODE ||
-        (node.nodeType === Node.TEXT_NODE && node.textContent?.trim())
-      ) {
+      if (node.nodeType === Node.COMMENT_NODE) {
         throw new Error("The writing assistant returned text outside the HTML fragment.");
       }
     }

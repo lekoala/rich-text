@@ -1148,7 +1148,6 @@ test.describe("writing assistant", () => {
       const invalidResponses = [
         '<p>corrected <span data-rt-mention="person" data-id="p1" contenteditable="false"></span></p>',
         '<p>corrected <b data-rt-mention="person" data-id="p1">@Ann</b></p>',
-        "<p>corrected</p> explanation <p>tail</p>",
         "<p><br></p>",
       ];
       window.assistantCreates = 0;
@@ -1159,6 +1158,10 @@ test.describe("writing assistant", () => {
           return {
             prompt: async () => {
               if (invalid < invalidResponses.length) return invalidResponses[invalid++];
+              if (invalid === invalidResponses.length) {
+                invalid += 1;
+                return '<strong>Good</strong> morning <em>everyone</em> <span data-rt-mention="person" data-id="p1" contenteditable="false">@Ann</span>';
+              }
               return new Promise((resolve) => {
                 window.resolveAssistant = () => resolve("<p>Assistant answer</p>");
               });
@@ -1187,15 +1190,20 @@ test.describe("writing assistant", () => {
       )
       .toBe(2);
 
-    for (const count of [3, 4]) {
-      await assistant.click();
-      await page.getByRole("menuitem", { name: "Proofread" }).click();
-      await expect
-        .poll(() =>
-          page.evaluate(() => window.events.filter((type) => type === "richtext:assistanterror").length),
-        )
-        .toBe(count);
-    }
+    await assistant.click();
+    await page.getByRole("menuitem", { name: "Proofread" }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.events.filter((type) => type === "richtext:assistanterror").length),
+      )
+      .toBe(3);
+    await expect(page.locator(".rt-assistant-preview")).toBeHidden();
+
+    await assistant.click();
+    await page.getByRole("menuitem", { name: "Proofread" }).click();
+    await expect(page.locator(".rt-assistant-preview")).toBeVisible();
+    await expect(page.locator(".rt-assistant-content")).toHaveText("Good morning everyone @Ann");
+    await page.getByRole("button", { name: "Dismiss" }).click();
     await expect(page.locator(".rt-assistant-preview")).toBeHidden();
 
     await assistant.click();
