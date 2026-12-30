@@ -65,7 +65,7 @@
         status.textContent = "Loading the polyfill…";
         window.TRANSFORMERS_CONFIG = {
           apiKey: "dummy",
-          device: navigator.gpu ? "webgpu" : "cpu",
+          device: navigator.gpu ? "webgpu" : "wasm",
           dtype: navigator.gpu ? "q4f16" : "q8",
           env: { allowRemoteModels: true },
         };

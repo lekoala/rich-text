@@ -317,7 +317,7 @@ before initializing the editor; rich-text does not bundle or depend on it:
 ```js
 window.TRANSFORMERS_CONFIG = {
   apiKey: "dummy", // required by the current polyfill loader
-  device: "webgpu", // or "cpu" for WASM execution
+  device: "webgpu", // or "wasm" for CPU execution
   dtype: "q4f16",
 };
 
