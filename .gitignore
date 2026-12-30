@@ -3,3 +3,5 @@ playwright-report/
 test-results/
 .temp/
 .DS_Store
+
+_site/
