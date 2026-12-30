@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Replace Unicode toolbar glyphs with embedded Tabler SVG icons rendered at a consistent size in `currentColor`;
+  `buttons.content` remains the customization seam.
 - Toolbar declarations accept `||` to move the following groups to the inline end, so secondary or
   browser-native actions can be placed separately without changing keyboard order.
 - Add an experimental opt-in `ai` toolbar command and `writingAssistant` option for browsers exposing a usable

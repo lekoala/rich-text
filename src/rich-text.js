@@ -8,6 +8,7 @@ import {
   normalizeToolbar,
   toolbarSections,
 } from "./helpers.js";
+import { createToolbarIcon } from "./icons.js";
 import { LinkPanel } from "./link-panel.js";
 import { AnchoredPanel } from "./panel.js";
 import { sanitizeToDOMFragment } from "./sanitize.js";
@@ -83,17 +84,17 @@ class LinkDetectionRegExp extends RegExp {
   }
 }
 
-/** @type {Record<string, { label: string, text: string, toggle?: string }>} */
+/** @type {Record<string, { label: string, icon: string, toggle?: string }>} */
 const BUTTONS = {
-  bold: { label: "Bold", text: "B", toggle: "B" },
-  italic: { label: "Italic", text: "I", toggle: "I" },
-  "bullet-list": { label: "Bulleted list", text: "•", toggle: "UL" },
-  "ordered-list": { label: "Numbered list", text: "1.", toggle: "OL" },
-  link: { label: "Link", text: "↗", toggle: "A" },
-  blockquote: { label: "Quote", text: "❝", toggle: "BLOCKQUOTE" },
-  undo: { label: "Undo", text: "↶" },
-  redo: { label: "Redo", text: "↷" },
-  ai: { label: "Writing assistant", text: "✦" },
+  bold: { label: "Bold", icon: "bold", toggle: "B" },
+  italic: { label: "Italic", icon: "italic", toggle: "I" },
+  "bullet-list": { label: "Bulleted list", icon: "list", toggle: "UL" },
+  "ordered-list": { label: "Numbered list", icon: "list-numbers", toggle: "OL" },
+  link: { label: "Link", icon: "link", toggle: "A" },
+  blockquote: { label: "Quote", icon: "quote", toggle: "BLOCKQUOTE" },
+  undo: { label: "Undo", icon: "arrow-back-up" },
+  redo: { label: "Redo", icon: "arrow-forward-up" },
+  ai: { label: "Writing assistant", icon: "sparkles" },
 };
 
 /** Keys that never modify the document; any other key may replace a non-collapsed selection. */
@@ -682,7 +683,8 @@ export class RichText {
       contentWrapper.className = "rt-button-content";
       const content = typeof override.content === "function" ? override.content() : override.content;
       if (content instanceof Node) contentWrapper.append(content);
-      else contentWrapper.textContent = content ?? config.text;
+      else if (content != null) contentWrapper.textContent = content;
+      else contentWrapper.append(createToolbarIcon(doc, config.icon));
       button.append(contentWrapper);
       if (config.toggle) button.setAttribute("aria-pressed", "false");
       if (command === "ai") {
