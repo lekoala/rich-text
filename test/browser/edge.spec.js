@@ -1148,6 +1148,7 @@ test.describe("writing assistant", () => {
       const invalidResponses = [
         '<p>corrected <span data-rt-mention="person" data-id="p1" contenteditable="false"></span></p>',
         '<p>corrected <b data-rt-mention="person" data-id="p1">@Ann</b></p>',
+        "<p>corrected</p> explanation <p>tail</p>",
         "<p><br></p>",
       ];
       window.assistantCreates = 0;
@@ -1197,6 +1198,14 @@ test.describe("writing assistant", () => {
         page.evaluate(() => window.events.filter((type) => type === "richtext:assistanterror").length),
       )
       .toBe(3);
+
+    await assistant.click();
+    await page.getByRole("menuitem", { name: "Proofread" }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.events.filter((type) => type === "richtext:assistanterror").length),
+      )
+      .toBe(4);
     await expect(page.locator(".rt-assistant-preview")).toBeHidden();
 
     await assistant.click();
@@ -1216,7 +1225,7 @@ test.describe("writing assistant", () => {
     await page.waitForFunction(() => !rt._assistantBusy);
     await expect(page.locator(".rt-assistant-preview")).toBeHidden();
     await expect(page.locator("#note")).toHaveValue("<p>Changed meanwhile</p>");
-    expect(await page.evaluate(() => window.assistantCreates)).toBe(5);
+    expect(await page.evaluate(() => window.assistantCreates)).toBe(6);
   });
 
   test("does not steal focus from outside the editor when the preview arrives", async ({ page }) => {
