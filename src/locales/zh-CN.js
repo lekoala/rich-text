@@ -13,5 +13,10 @@ export default {
   previewLabel: "写作助手建议",
   previewApply: "应用修正",
   previewDismiss: "忽略",
-  previewMeta: "{action} · 在此设备上运行",
+  previewMeta: "{action}",
+  activationTitle: "写作助手",
+  activationDescription: "您的浏览器支持本地 AI。启用写作辅助前需要下载一次模型。",
+  activationEnable: "启用 AI",
+  activationClose: "关闹",
+  activationProgress: "正在下载语言模型… {percent}%",
 };

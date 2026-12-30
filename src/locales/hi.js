@@ -13,5 +13,11 @@ export default {
   previewLabel: "लेखन सहायक सुझाव",
   previewApply: "सुधार लागू करें",
   previewDismiss: "नज़रअंदाज़ करें",
-  previewMeta: "{action} · इस डिवाइस पर",
+  previewMeta: "{action}",
+  activationTitle: "लेखन सहायक",
+  activationDescription:
+    "आपका ब्राउज़र स्थानीय एआई समर्थित करता है। लेखन सहायता सक्षम करने के लिए मॉडल को एक बार डाउनलोड करना आवश्यक है।",
+  activationEnable: "एआई सक्षम करें",
+  activationClose: "बंद करें",
+  activationProgress: "भाषा मॉडल डाउनलोड हो रहा है… {percent}%",
 };

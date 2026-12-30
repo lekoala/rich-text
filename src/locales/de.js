@@ -13,5 +13,11 @@ export default {
   previewLabel: "Vorschlag des Schreibassistenten",
   previewApply: "Korrektur übernehmen",
   previewDismiss: "Verwerfen",
-  previewMeta: "{action} · auf diesem Gerät",
+  previewMeta: "{action}",
+  activationTitle: "Schreibassistent",
+  activationDescription:
+    "Ihr Browser unterstützt lokale KI. Zum Aktivieren der Schreibhilfe ist ein einmaliger Modell-Download erforderlich.",
+  activationEnable: "KI aktivieren",
+  activationClose: "Schließen",
+  activationProgress: "Das Sprachmodell wird heruntergeladen… {percent}%",
 };

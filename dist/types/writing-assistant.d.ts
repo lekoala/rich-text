@@ -28,6 +28,26 @@ export type WritingAssistantLabels = {
      * Preview metadata template; `{action}` is replaced by the localized action name.
      */
     previewMeta: string;
+    /**
+     * Activation panel title.
+     */
+    activationTitle: string;
+    /**
+     * Explanation shown before enabling a downloadable model.
+     */
+    activationDescription: string;
+    /**
+     * Action starting model activation.
+     */
+    activationEnable: string;
+    /**
+     * Action closing the activation panel while download continues.
+     */
+    activationClose: string;
+    /**
+     * Download progress template; `{percent}` is replaced by a whole number.
+     */
+    activationProgress: string;
 };
 /**
  * The model is instructed to return a fragment only. Reject conversational output rather than inserting it.
@@ -79,6 +99,8 @@ export declare class WritingAssistant {
     constructor(host: WritingAssistantHost, mode: "auto" | "native", labels?: Partial<WritingAssistantLabels>);
     /** @returns {boolean} */
     get visible(): boolean;
+    /** @returns {"menu" | "dialog"} */
+    get popupType(): "menu" | "dialog";
     /** @returns {boolean} */
     get busy(): boolean;
     toggle(): void;
@@ -86,7 +108,7 @@ export declare class WritingAssistant {
     invalidate(): void;
     /** Cancel model work and close transient UI after content replacement or a readonly/disabled transition. */
     reset(): void;
-    /** Close menus and panels without cancelling an in-flight model answer. */
+    /** Close menus and panels without cancelling in-flight model activation or answers. */
     closeOverlays(): void;
     /** @param {HTMLButtonElement | null} anchor */
     reanchor(anchor: HTMLButtonElement | null): void;

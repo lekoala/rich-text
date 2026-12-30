@@ -13,5 +13,11 @@ export default {
   previewLabel: "ライティングアシスタントの提案",
   previewApply: "修正を適用",
   previewDismiss: "破棄",
-  previewMeta: "{action} · このデバイスで実行",
+  previewMeta: "{action}",
+  activationTitle: "ライティングアシスタント",
+  activationDescription:
+    "お使いのブラウザはローカル AI に対応しています。入力支援を有効にするには、モデルを一度ダウンロードする必要があります。",
+  activationEnable: "AI を有効化",
+  activationClose: "閴じる",
+  activationProgress: "言語モデルをダウンロード中… {percent}%",
 };

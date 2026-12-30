@@ -32,6 +32,11 @@ const INSTRUCTIONS = {
  * @property {string} previewApply
  * @property {string} previewDismiss
  * @property {string} previewMeta Preview metadata template; `{action}` is replaced by the localized action name.
+ * @property {string} activationTitle Activation panel title.
+ * @property {string} activationDescription Explanation shown before enabling a downloadable model.
+ * @property {string} activationEnable Action starting model activation.
+ * @property {string} activationClose Action closing the activation panel while download continues.
+ * @property {string} activationProgress Download progress template; `{percent}` is replaced by a whole number.
  */
 
 /** @type {WritingAssistantLabels} */
@@ -49,7 +54,13 @@ const DEFAULT_LABELS = Object.freeze({
   previewLabel: "Writing assistant suggestion",
   previewApply: "Apply correction",
   previewDismiss: "Dismiss",
-  previewMeta: "{action} · on your device",
+  previewMeta: "{action}",
+  activationTitle: "Writing assistant",
+  activationDescription:
+    "Your browser supports local AI. A one-time model download is required to enable writing assistance.",
+  activationEnable: "Enable AI",
+  activationClose: "Close",
+  activationProgress: "Downloading the language model… {percent}%",
 });
 
 /**
@@ -72,23 +83,24 @@ function languageModel() {
 }
 
 /**
- * Native writing assistance is shown only when the model is already usable: `downloadable` would otherwise
- * turn a toolbar click into a potentially large browser download.
  * @param {string} language
- * @returns {Promise<boolean>}
+ * @returns {Promise<"unavailable" | "downloadable" | "downloading" | "available">}
  */
-async function hasNativeWritingAssistant(language) {
+async function nativeWritingAssistantAvailability(language) {
   const model = languageModel();
-  if (!model) return false;
+  if (!model) return "unavailable";
   try {
     const availability = await model.availability({
       expectedInputs: [{ type: "text", languages: [language] }],
       expectedOutputs: [{ type: "text", languages: [language] }],
     });
-    return availability === "available";
+    if (["unavailable", "downloadable", "downloading", "available"].includes(availability)) {
+      return availability;
+    }
   } catch {
-    return false;
+    // Optional browser AI can fail because of user, platform or language policy.
   }
+  return "unavailable";
 }
 
 /**
@@ -188,6 +200,49 @@ class NativeWritingAssistant {
     this._sessionPromises = new Set();
     /** @type {Set<any>} */
     this._sessions = new Set();
+    /** @type {Promise<any> | null} */
+    this._activationPromise = null;
+  }
+
+  /**
+   * Perform browser/model activation once, independently of any later text-correction request.
+   * @param {(percent: number) => void} onProgress
+   * @param {AbortSignal} signal
+   * @returns {Promise<void>}
+   */
+  async activate(onProgress, signal) {
+    if (this._activationPromise) {
+      await this._activationPromise;
+      return;
+    }
+    const model = languageModel();
+    if (!model) throw new Error("The native language model is unavailable.");
+    const promise = model.create({
+      expectedInputs: [{ type: "text", languages: [this.language] }],
+      expectedOutputs: [{ type: "text", languages: [this.language] }],
+      initialPrompts: [{ role: "system", content: SYSTEM_PROMPT }],
+      signal,
+      /** @param {any} monitor */
+      monitor(monitor) {
+        monitor.addEventListener("downloadprogress", (/** @type {any} */ event) => {
+          const loaded = Number(event.loaded);
+          const total = Number(event.total);
+          if (!Number.isFinite(loaded)) return;
+          const ratio = Number.isFinite(total) && total > 0 ? loaded / total : loaded;
+          const percent = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+          onProgress(percent);
+        });
+      },
+    });
+    this._activationPromise = promise;
+    this._sessionPromises.add(promise);
+    try {
+      const session = await promise;
+      session.destroy?.();
+    } finally {
+      this._sessionPromises.delete(promise);
+      if (this._activationPromise === promise) this._activationPromise = null;
+    }
   }
 
   /** @returns {Promise<any>} */
@@ -337,6 +392,108 @@ class WritingInstructionPanel {
   }
 }
 
+/** Internal activation/download panel for browser-native writing assistance. */
+class WritingActivationPanel {
+  /**
+   * @param {HTMLElement} parent
+   * @param {WritingAssistantLabels} labels
+   * @param {{ onEnable: () => void, onClose?: (reason: string) => void }} callbacks
+   */
+  constructor(parent, labels, { onEnable, onClose }) {
+    const doc = parent.ownerDocument;
+    this.labels = labels;
+    this.panel = new AnchoredPanel({
+      document: doc,
+      parent,
+      className: "rt-panel rt-activation-panel",
+      label: labels.activationTitle,
+      onClose,
+    });
+
+    const title = doc.createElement("div");
+    title.className = "rt-panel-title";
+    title.textContent = labels.activationTitle;
+    const description = doc.createElement("p");
+    description.className = "rt-activation-description";
+    description.textContent = labels.activationDescription;
+
+    this.progressWrap = doc.createElement("div");
+    this.progressWrap.className = "rt-activation-progress";
+    this.progressWrap.hidden = true;
+    this.progress = doc.createElement("progress");
+    this.progress.max = 100;
+    this.progress.setAttribute("aria-label", labels.activationTitle);
+    this.status = doc.createElement("div");
+    this.status.className = "rt-activation-status";
+    this.status.setAttribute("aria-live", "polite");
+    this.progressWrap.append(this.progress, this.status);
+
+    const actions = doc.createElement("div");
+    actions.className = "rt-panel-actions";
+    const dismiss = doc.createElement("button");
+    dismiss.type = "button";
+    dismiss.textContent = labels.instructionCancel;
+    this.dismiss = dismiss;
+    this.enable = doc.createElement("button");
+    this.enable.type = "button";
+    this.enable.className = "rt-panel-primary";
+    this.enable.textContent = labels.activationEnable;
+    this.enable.dataset.panelInitialFocus = "";
+    actions.append(dismiss, this.enable);
+    this.panel.element.append(title, description, this.progressWrap, actions);
+
+    dismiss.addEventListener("click", () => {
+      this.panel.close("dismiss", false);
+    });
+    this.enable.addEventListener("click", onEnable);
+  }
+
+  /**
+   * @param {HTMLElement} anchor
+   * @param {boolean} downloading
+   * @param {number | null} percent
+   */
+  open(anchor, downloading, percent) {
+    this.setState(downloading, percent);
+    this.panel.open(anchor);
+  }
+
+  /**
+   * @param {boolean} downloading
+   * @param {number | null} percent
+   */
+  setState(downloading, percent) {
+    const enableHadFocus = this.panel.element.ownerDocument.activeElement === this.enable;
+    this.enable.hidden = downloading;
+    this.dismiss.textContent = downloading ? this.labels.activationClose : this.labels.instructionCancel;
+    if (downloading) {
+      this.enable.removeAttribute("data-panel-initial-focus");
+      this.dismiss.dataset.panelInitialFocus = "";
+    } else {
+      this.dismiss.removeAttribute("data-panel-initial-focus");
+      this.enable.dataset.panelInitialFocus = "";
+    }
+    if (enableHadFocus) this.dismiss.focus();
+    this.progressWrap.hidden = !downloading;
+    if (!downloading) return;
+    if (percent == null) {
+      this.progress.removeAttribute("value");
+      this.status.textContent = "";
+      return;
+    }
+    this.progress.value = percent;
+    this.status.textContent = this.labels.activationProgress.replaceAll("{percent}", String(percent));
+  }
+
+  close() {
+    this.panel.close("programmatic", false);
+  }
+
+  destroy() {
+    this.panel.destroy();
+  }
+}
+
 /**
  * Integration surface supplied by the editor. The controller owns assistant state and UI; these hooks are the
  * only editing operations it may perform.
@@ -364,7 +521,7 @@ export class WritingAssistant {
   #mode;
   /** @type {WritingAssistantLabels} */
   #labels;
-  /** @type {"pending" | "available" | "unavailable"} */
+  /** @type {"pending" | "unavailable" | "downloadable" | "downloading" | "available"} */
   #availability = "pending";
   #external = false;
   #contextFocusChecked = false;
@@ -388,6 +545,15 @@ export class WritingAssistant {
   #preview = null;
   /** @type {WritingInstructionPanel | null} */
   #instructionPanel = null;
+  /** @type {WritingActivationPanel | null} */
+  #activationPanel = null;
+  /** @type {HTMLButtonElement | null} */
+  #activationAnchor = null;
+  /** @type {AbortController | null} */
+  #activationAbort = null;
+  #activating = false;
+  /** @type {number | null} */
+  #activationProgress = null;
   #controller = new AbortController();
   #disposed = false;
 
@@ -435,7 +601,15 @@ export class WritingAssistant {
 
   /** @returns {boolean} */
   get visible() {
-    return this.#availability === "available" && (this.#mode === "native" || !this.#external);
+    return (
+      ["downloadable", "downloading", "available"].includes(this.#availability) &&
+      (this.#mode === "native" || !this.#external)
+    );
+  }
+
+  /** @returns {"menu" | "dialog"} */
+  get popupType() {
+    return this.#availability === "available" ? "menu" : "dialog";
   }
 
   /** @returns {boolean} */
@@ -444,6 +618,11 @@ export class WritingAssistant {
   }
 
   toggle() {
+    if (this.#availability !== "available") {
+      if (this.#activationPanel?.panel.isOpen) this.#closeActivation();
+      else this.#openActivation();
+      return;
+    }
     if (this.#menuPanel?.isOpen) this.#closeMenu();
     else this.#openMenu();
   }
@@ -460,15 +639,27 @@ export class WritingAssistant {
     this.closeOverlays();
   }
 
-  /** Close menus and panels without cancelling an in-flight model answer. */
+  /** Close menus and panels without cancelling in-flight model activation or answers. */
   closeOverlays() {
     this.#closeInstruction();
+    this.#closeActivation();
     this.#closeMenu();
     this.#closePreview();
   }
 
   /** @param {HTMLButtonElement | null} anchor */
   reanchor(anchor) {
+    if (this.#activationPanel?.panel.isOpen) {
+      if (anchor) {
+        if (this.#activationAnchor !== anchor) this.#activationAnchor?.setAttribute("aria-expanded", "false");
+        this.#activationAnchor = anchor;
+        anchor.setAttribute("aria-controls", this.#activationPanel.panel.element.id);
+        anchor.setAttribute("aria-expanded", "true");
+        this.#activationPanel.panel.reanchor(anchor);
+      } else {
+        this.#activationPanel.panel.close("rebuild", false);
+      }
+    }
     if (this.#instructionPanel?.panel.isOpen) {
       if (anchor) this.#instructionPanel.panel.reanchor(anchor);
       else this.#instructionPanel.panel.close("rebuild", false);
@@ -493,8 +684,10 @@ export class WritingAssistant {
     if (this.#disposed) return;
     this.#disposed = true;
     this.#cancelRequest();
+    this.#activationAbort?.abort();
     this.closeOverlays();
     this.#instructionPanel?.destroy();
+    this.#activationPanel?.destroy();
     this.#previewPanel?.destroy();
     this.#menuPanel?.destroy();
     this.#controller.abort();
@@ -521,10 +714,10 @@ export class WritingAssistant {
   async #setup() {
     try {
       const language = this.#language();
-      const available = await hasNativeWritingAssistant(language);
+      const availability = await nativeWritingAssistantAvailability(language);
       if (this.#disposed) return;
-      this.#availability = available ? "available" : "unavailable";
-      if (!available) return;
+      this.#availability = availability;
+      if (availability === "unavailable") return;
       this.#model = new NativeWritingAssistant(language);
       this.#refreshContext();
       if (this.visible) this.#host.rebuildToolbar();
@@ -549,7 +742,7 @@ export class WritingAssistant {
   }
 
   #ensureUi() {
-    if (this.#menu && this.#previewPanel) return;
+    if (this.#menu && this.#previewPanel && this.#activationPanel) return;
     const doc = this.#doc();
     const menuPanel = new AnchoredPanel({
       document: doc,
@@ -627,6 +820,13 @@ export class WritingAssistant {
     });
 
     this.#instructionPanel = new WritingInstructionPanel(this.#host.shell, this.#labels);
+    this.#activationPanel = new WritingActivationPanel(this.#host.shell, this.#labels, {
+      onEnable: () => this.#startActivation(),
+      onClose: () => {
+        this.#activationAnchor?.setAttribute("aria-expanded", "false");
+        this.#activationAnchor = null;
+      },
+    });
     this.#menuPanel = menuPanel;
     this.#menu = menu;
     this.#preview = preview;
@@ -634,9 +834,10 @@ export class WritingAssistant {
   }
 
   #openMenu() {
-    if (!this.visible || this.#busy || !this.#host.editable()) return;
+    if (this.#availability !== "available" || !this.visible || this.#busy || !this.#host.editable()) return;
     this.#host.closeTransientUI();
     this.#closeInstruction();
+    this.#closeActivation();
     this.#closePreview();
     this.#ensureUi();
     const menu = this.#menu;
@@ -650,6 +851,75 @@ export class WritingAssistant {
 
   #closeMenu() {
     this.#menuPanel?.close("programmatic", false);
+  }
+
+  #openActivation() {
+    if (this.#availability === "available" || !this.visible || this.#busy || !this.#host.editable()) {
+      return;
+    }
+    this.#host.closeTransientUI();
+    this.#closeInstruction();
+    this.#closeMenu();
+    this.#closePreview();
+    this.#ensureUi();
+    const anchor = this.#anchor();
+    if (!this.#activationPanel || !anchor) return;
+    const start = this.#availability === "downloading" && !this.#activating;
+    this.#activationAnchor = anchor;
+    anchor.setAttribute("aria-controls", this.#activationPanel.panel.element.id);
+    anchor.setAttribute("aria-expanded", "true");
+    this.#activationPanel.open(anchor, this.#activating || start, this.#activationProgress);
+    if (start) this.#startActivation();
+  }
+
+  #closeActivation() {
+    this.#activationPanel?.close();
+  }
+
+  #syncActivationPanel() {
+    this.#activationPanel?.setState(this.#activating, this.#activationProgress);
+  }
+
+  #startActivation() {
+    if (!this.#model || this.#activating || this.#disposed) return;
+    const model = this.#model;
+    const controller = new AbortController();
+    this.#activationAbort = controller;
+    this.#activating = true;
+    this.#activationProgress = null;
+    this.#syncActivationPanel();
+    void model
+      .activate((percent) => {
+        if (this.#disposed || controller.signal.aborted) return;
+        this.#activationProgress = percent;
+        this.#syncActivationPanel();
+      }, controller.signal)
+      .then(
+        () => {
+          if (this.#disposed) return;
+          const panel = this.#activationPanel?.panel;
+          const active = this.#doc().activeElement;
+          const reopen = Boolean(panel?.isOpen);
+          const focusInPanel = Boolean(reopen && active && panel?.contains(active));
+          const aborted = controller.signal.aborted;
+          this.#activating = false;
+          this.#activationAbort = null;
+          this.#activationProgress = null;
+          this.#availability = "available";
+          if (reopen) this.#closeActivation();
+          this.#host.rebuildToolbar();
+          if (!aborted && focusInPanel && this.visible && this.#host.editable()) this.#openMenu();
+        },
+        (error) => {
+          if (this.#disposed) return;
+          this.#activating = false;
+          this.#activationAbort = null;
+          this.#activationProgress = null;
+          if (this.#availability !== "unavailable") this.#availability = "downloadable";
+          this.#syncActivationPanel();
+          if (!controller.signal.aborted) this.#host.reportError("activate", error);
+        },
+      );
   }
 
   /** @param {KeyboardEvent} event */
@@ -710,7 +980,15 @@ export class WritingAssistant {
 
   /** @param {string} action */
   async #run(action) {
-    if (!this.#model || !this.visible || !this.#host.editable() || this.#busy) return;
+    if (
+      !this.#model ||
+      this.#availability !== "available" ||
+      !this.visible ||
+      !this.#host.editable() ||
+      this.#busy
+    ) {
+      return;
+    }
     let customInstruction;
     if (action === "custom") {
       customInstruction = await this.#requestInstruction();

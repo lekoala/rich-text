@@ -18,9 +18,9 @@
 </head>
 <body>
   <main>
-    <a href="index.html">All demos</a>
+    <a href="index.html">All demos</a> · <a href="writing-assistant-polyfill.html">Transformers.js polyfill</a>
     <h1>Native writing assistant</h1>
-    <p>Use the AI button to proofread or rewrite the whole sample; the suggestion is previewed before applying.</p>
+    <p>Use the AI button to enable the model when needed, then proofread or rewrite the whole sample; the suggestion is previewed before applying.</p>
     <label for="mode">Assistant mode</label>
     <select id="mode">
       <option value="native" selected>Native (ignore Grammit)</option>
@@ -32,7 +32,7 @@
       <textarea id="message" rows="8" spellcheck="true" aria-label="French sample text" lang="fr"><p>Bonjour,</p><p>Nous avons bien reçus vos document. Je vous tiendrais informé des prochaine étapes.</p><p>Voici du texte en <strong>gras</strong> et un <a href="https://example.com">lien</a>.</p></textarea>
     </rich-text>
     <p id="error" role="alert"></p>
-    <p>The editor uses Chrome's on-device <code>LanguageModel</code> only when it is already available, so the demo never starts a model download or sends text to a remote AI service. In Auto mode, a known Grammit toolbar can hide the native AI button.</p>
+    <p>The editor uses the browser's <code>LanguageModel</code> implementation. If it is downloadable, activation requires an explicit click and can show download progress; no editor text is sent to the model before choosing a writing action. In Auto mode, a known Grammit toolbar can hide the native AI button.</p>
   </main>
 
   <script>

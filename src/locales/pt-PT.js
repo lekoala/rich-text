@@ -13,5 +13,11 @@ export default {
   previewLabel: "Sugestão do assistente de escrita",
   previewApply: "Aplicar correção",
   previewDismiss: "Ignorar",
-  previewMeta: "{action} · neste dispositivo",
+  previewMeta: "{action}",
+  activationTitle: "Assistente de escrita",
+  activationDescription:
+    "O seu navegador suporta IA local. É necessário transferir o modelo uma vez para ativar a assistência de escrita.",
+  activationEnable: "Ativar IA",
+  activationClose: "Fechar",
+  activationProgress: "A transferir o modelo de idioma… {percent}%",
 };

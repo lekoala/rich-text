@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { extractAssistantHtml } from "../../src/writing-assistant.js";
 
 describe("extractAssistantHtml", () => {
@@ -9,5 +12,20 @@ describe("extractAssistantHtml", () => {
 
   test("rejects conversational output", () => {
     expect(() => extractAssistantHtml("Here is the correction: <p>Hello</p>")).toThrow(/HTML fragment/);
+  });
+});
+
+describe("writing assistant locales", () => {
+  test("ship only non-empty labels", async () => {
+    const directory = fileURLToPath(new URL("../../src/locales/", import.meta.url));
+    const files = readdirSync(directory).filter((file) => file.endsWith(".js"));
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const { default: labels } = await import(join(directory, file));
+      for (const value of Object.values(labels)) {
+        expect(typeof value).toBe("string");
+        expect(value.trim()).not.toBe("");
+      }
+    }
   });
 });

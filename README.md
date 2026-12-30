@@ -244,8 +244,7 @@ the editor, so the selection survives.
 
 ## Writing assistant (experimental)
 
-The `ai` toolbar command integrates the browser's experimental on-device Prompt API (`LanguageModel`) when it is
-already usable. It is disabled by default:
+The `ai` toolbar command integrates the experimental Prompt API (`LanguageModel`). It is disabled by default:
 
 ```js
 box.options = { ...box.options, writingAssistant: "auto" };
@@ -258,9 +257,10 @@ box.options = { ...box.options, writingAssistant: "auto" };
 `writingAssistant` accepts:
 
 - `false`: no assistant UI (default);
-- `"auto"`: use the native model only when `LanguageModel.availability()` is `available` and no known external
-  writing assistant is detected;
-- `"native"`: use the native model whenever it is available, even if an external assistant is detected.
+- `"auto"`: use the `LanguageModel` implementation when it is not `unavailable` and no known external writing
+  assistant is detected;
+- `"native"`: use the `LanguageModel` implementation whenever it is not `unavailable`, even if an external assistant
+  is detected.
 
 The toolbar button itself is translated like any other command through `buttons.ai`. Menu items, panels and
 preview actions accept partial `writingAssistantLabels` overrides (`{action}` in `previewMeta` is replaced by the
@@ -284,7 +284,8 @@ Available tags: `ar`, `de`, `en`, `es`, `fr`, `hi`, `id`, `it`, `ja`, `ko`, `nl`
 For custom wording, pass only the keys to override (or spread a locale before overriding it). Available keys are
 `menuLabel`, `proofread`, `rewrite`, `shorten`, `expand`, `customInstruction`, `instructionTitle`,
 `instructionPlaceholder`, `instructionCancel`, `instructionGenerate`, `previewLabel`, `previewApply`,
-`previewDismiss` and `previewMeta`:
+`previewDismiss`, `previewMeta`, `activationTitle`, `activationDescription`, `activationEnable`, `activationClose`
+and `activationProgress`:
 
 ```js
 writingAssistantLabels: {
@@ -293,15 +294,56 @@ writingAssistantLabels: {
 }
 ```
 
-The button is not rendered when the capability is unavailable. Availability does not trigger a model download;
-`availability` values such as `downloadable` are treated as unavailable. No text is sent to the model merely by
-rendering or opening the menu: choosing Proofread, Rewrite, Shorten, Expand or entering a custom instruction is
-the explicit user action. The component makes no application network call and has no provider/key configuration.
+The button is not rendered when `LanguageModel.availability()` is `unavailable`. The other standard states are
+handled explicitly: `downloadable` opens an activation panel instead of the writing menu, `downloading` follows the
+model download with `downloadprogress`, and `available` opens the writing menu directly. Starting activation requires
+the explicit Enable AI action. While the download runs, the panel's Close action only hides it and the download
+continues in the background; closing the activation panel or typing in the editor does not cancel it. No editor text
+is sent to the model merely by rendering, activating or opening the menu: choosing Proofread, Rewrite, Shorten,
+Expand or entering a custom instruction is the explicit user action. The component itself makes no application
+network call and has no provider/key configuration.
 
 While a request is running, the assistant button is disabled, shows a spinner and exposes `aria-busy`. The returned
 fragment is shown in a preview before it is applied, passes through the same mandatory sanitizer as editor HTML,
-and is applied as a single undoable edit. Edits made while a request is running invalidate its
-answer. Invalid model output is rejected and reported with `richtext:assistanterror`.
+and is applied as a single undoable edit. Edits made while a request is running invalidate its answer (but never
+cancel model activation). Invalid model output is rejected and reported with `richtext:assistanterror`; activation
+failures use the same event with `activate` as their action.
+
+### Prompt API polyfill
+
+The assistant intentionally uses the standard `LanguageModel` surface rather than a provider-specific API. An
+application can therefore install the [Prompt API polyfill](https://github.com/GoogleChromeLabs/web-ai-demos/tree/main/prompt-api-polyfill)
+before initializing the editor; rich-text does not bundle or depend on it:
+
+```js
+window.TRANSFORMERS_CONFIG = {
+  apiKey: "dummy", // required by the current polyfill loader
+  device: "webgpu", // or "wasm" for CPU execution
+  dtype: "q4f16",
+};
+
+if (!("LanguageModel" in window)) {
+  await import("prompt-api-polyfill");
+}
+
+box.options = { ...box.options, writingAssistant: "auto" };
+```
+
+The polyfill can use local backends such as Transformers.js or WebLLM, or cloud backends such as Gemini, OpenAI or
+Firebase AI. Backend choice, keys, consent and network behavior belong to the application. In particular, text may
+leave the device with a cloud backend; keep that in mind before enabling the assistant. Small local models should
+also be evaluated for the target language and for HTML/mention preservation. `demo/writing-assistant-polyfill.html`
+shows a Transformers.js integration whose third-party code and model are loaded only after an explicit user request.
+
+For that reason, the built-in `previewMeta` default is neutral (`{action}`). Applications that know which backend is
+installed can make the provenance explicit:
+
+```js
+writingAssistantLabels: {
+  ...frenchAssistantLabels,
+  previewMeta: "{action} · IA cloud",
+}
+```
 
 External-assistant detection is best effort. Grammit is currently recognized through its stable Chrome extension
 asset URL only to avoid showing competing assistants in `"auto"` mode; its private DOM is never driven. Detection is

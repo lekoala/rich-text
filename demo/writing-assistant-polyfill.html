@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Rich text — Writing assistant polyfill</title>
+  <style>
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: CanvasText; background: Canvas; }
+    main { max-inline-size: 48rem; margin-inline: auto; padding: 2rem 1rem; }
+    h1 { margin-block: 1rem .5rem; }
+    button { font: inherit; }
+    rich-text { display: block; margin-block: 1rem; }
+    #status, .note { font-size: .875rem; }
+    #error:empty { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="index.html">All demos</a> · <a href="writing-assistant.html">Native assistant</a>
+    <h1>Writing assistant with Transformers.js</h1>
+    <p>
+      This optional demo loads the
+      <a href="https://github.com/GoogleChromeLabs/web-ai-demos/tree/main/prompt-api-polyfill">Prompt API polyfill</a>
+      only when requested and forces it even when the browser exposes a native <code>LanguageModel</code>.
+      Transformers.js downloads its model once from Hugging Face, then executes it locally in the browser through
+      WebGPU when available or WASM otherwise.
+    </p>
+    <p class="note">No cloud AI key is used. Loading third-party JavaScript and the model can take time and bandwidth.</p>
+    <p><button id="load-polyfill" type="button">Load the local Transformers.js backend</button></p>
+    <p id="status" role="status">The polyfill has not been loaded.</p>
+    <rich-text id="editor" toolbar="bold italic | bullet-list ordered-list | link blockquote || undo redo | ai" lang="fr">
+      <textarea id="message" rows="8" spellcheck="true" aria-label="French sample text" lang="fr"><p>Bonjour,</p><p>Nous avons bien reçus vos document. Je vous tiendrais informé des prochaine étapes.</p><p>Voici du texte en <strong>gras</strong> et un <a href="https://example.com">lien</a>.</p></textarea>
+    </rich-text>
+    <p id="error" role="alert"></p>
+  </main>
+
+  <script src="../dist/rich-text.standalone.min.js"></script>
+  <script type="module">
+    const box = document.querySelector("#editor");
+    const button = document.querySelector("#load-polyfill");
+    const status = document.querySelector("#status");
+    const error = document.querySelector("#error");
+
+    box.options = { writingAssistant: false };
+    document.querySelector("#message").addEventListener("richtext:assistanterror", (event) => {
+      error.textContent = String(event.detail.error);
+    });
+
+    const enableAssistant = (source) => {
+      box.options = {
+        writingAssistant: "native",
+        writingAssistantLabels: { previewMeta: `{action} · ${source}` },
+      };
+    };
+
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      error.textContent = "";
+      try {
+        status.textContent = "Loading the polyfill…";
+        const gpuAdapter = await Promise.resolve(navigator.gpu?.requestAdapter?.()).catch(() => null);
+        window.__FORCE_PROMPT_API_POLYFILL__ = true;
+        window.TRANSFORMERS_CONFIG = {
+          apiKey: "dummy",
+          device: gpuAdapter ? "webgpu" : "wasm",
+          dtype: gpuAdapter ? "q4f16" : "q8",
+          env: { allowRemoteModels: true },
+        };
+        await import("https://cdn.jsdelivr.net/npm/prompt-api-polyfill@1.25.1/+esm");
+        if (!window.LanguageModel?.__isPolyfill) throw new Error("The polyfill did not replace LanguageModel.");
+        status.textContent = "Polyfill loaded. Use the AI button to activate the local model.";
+        enableAssistant("local after model download");
+      } catch (cause) {
+        button.disabled = false;
+        status.textContent = "The polyfill could not be loaded.";
+        error.textContent = String(cause);
+      }
+    });
+  </script>
+</body>
+</html>

@@ -39,7 +39,12 @@ const assistantLabels: WritingAssistantLabels = {
   previewLabel: "Suggestion",
   previewApply: "Apply",
   previewDismiss: "Dismiss",
-  previewMeta: "{action} · on this device",
+  previewMeta: "{action}",
+  activationTitle: "Writing assistant",
+  activationDescription: "A model download is required.",
+  activationEnable: "Enable AI",
+  activationClose: "Close",
+  activationProgress: "Downloading… {percent}%",
 };
 void assistantLabels;
 const editor = new RichText(textarea, options);

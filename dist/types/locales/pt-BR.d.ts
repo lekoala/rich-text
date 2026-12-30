@@ -14,6 +14,11 @@ declare const _default: {
     previewApply: string;
     previewDismiss: string;
     previewMeta: string;
+    activationTitle: string;
+    activationDescription: string;
+    activationEnable: string;
+    activationClose: string;
+    activationProgress: string;
 };
 export default _default;
 //# sourceMappingURL=pt-BR.d.ts.map

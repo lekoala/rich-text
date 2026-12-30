@@ -13,5 +13,11 @@ export default {
   previewLabel: "Writing assistant suggestion",
   previewApply: "Apply correction",
   previewDismiss: "Dismiss",
-  previewMeta: "{action} · on your device",
+  previewMeta: "{action}",
+  activationTitle: "Writing assistant",
+  activationDescription:
+    "Your browser supports local AI. A one-time model download is required to enable writing assistance.",
+  activationEnable: "Enable AI",
+  activationClose: "Close",
+  activationProgress: "Downloading the language model… {percent}%",
 };

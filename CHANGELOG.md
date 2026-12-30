@@ -14,6 +14,10 @@
 - Show a toolbar spinner while the writing assistant generates a preview and localize the assistant menu, panels,
   actions and preview metadata through `writingAssistantLabels`, with opt-in dictionaries under
   `@lekoala/rich-text/locales/*`.
+- Handle the four Prompt API availability states: `downloadable` and `downloading` expose an explicit activation
+  panel with progress, while editing or closing the panel does not cancel model activation.
+- Keep preview metadata neutral by default and document the optional Prompt API polyfill, including a GitHub Pages
+  Transformers.js demo loaded only on demand.
 
 ## 0.3.0
 

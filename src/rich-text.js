@@ -688,7 +688,7 @@ export class RichText {
       button.append(contentWrapper);
       if (config.toggle) button.setAttribute("aria-pressed", "false");
       if (command === "ai") {
-        button.setAttribute("aria-haspopup", "menu");
+        button.setAttribute("aria-haspopup", this.#assistant?.popupType ?? "menu");
         button.setAttribute("aria-expanded", "false");
       }
       group.append(button);

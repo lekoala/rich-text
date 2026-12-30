@@ -13,5 +13,11 @@ export default {
   previewLabel: "اقتراح مساعد الكتابة",
   previewApply: "تطبيق التصحيح",
   previewDismiss: "تجاهل",
-  previewMeta: "{action} · على هذا الجهاز",
+  previewMeta: "{action}",
+  activationTitle: "مساعد الكتابة",
+  activationDescription:
+    "يدعم متصفحك الذكاء الاصطناعي المحلي. يلزم تنزيل النموذج مرة واحدة لتمكين مساعدة الكتابة.",
+  activationEnable: "تمكين الذكاء الاصطناعي",
+  activationClose: "إغلاق",
+  activationProgress: "جارٍ تنزيل نموذج اللغة… {percent}%",
 };
