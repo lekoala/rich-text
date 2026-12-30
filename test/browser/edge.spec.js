@@ -6,6 +6,13 @@ async function open(page) {
   await page.waitForFunction(() => window.fixtureReady);
 }
 
+/** Flush the writing assistant's dynamic import and availability continuations without relying on internals. */
+async function flushMicrotasks(page) {
+  await page.evaluate(async () => {
+    for (let index = 0; index < 5; index += 1) await Promise.resolve();
+  });
+}
+
 test.afterEach(async ({ page }, testInfo) => {
   if (testInfo.status === "skipped") return;
   expect(await page.evaluate(() => window.pageErrors)).toEqual([]);
@@ -1191,6 +1198,42 @@ test.describe("toolbar", () => {
 });
 
 test.describe("writing assistant", () => {
+  test("supports keyboard navigation and outside dismissal in the assistant menu", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({ prompt: async () => "<p>x</p>", destroy() {} }),
+      };
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<button id="outside-focus" type="button">Outside</button>',
+      );
+    });
+
+    const button = page.getByRole("button", { name: "Writing assistant" });
+    await button.click();
+    const menu = page.locator(".rt-assistant-menu");
+    await expect(menu).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Proofread" })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitem", { name: "Rewrite" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(button).toBeFocused();
+
+    await button.click();
+    await expect(menu).toBeVisible();
+    await button.click();
+    await expect(menu).toBeHidden();
+
+    await button.click();
+    await expect(menu).toBeVisible();
+    await page.locator("#outside-focus").click();
+    await expect(menu).toBeHidden();
+  });
+
   test("previews and applies a native correction as one undoable edit", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {
@@ -1273,6 +1316,33 @@ test.describe("writing assistant", () => {
     const prompt = await page.evaluate(() => window.assistantPrompt);
     expect(prompt).toContain("Make it warmer");
     expect(prompt).toContain("<p>Draft</p>");
+  });
+
+  test("keeps assistant panels anchored when the toolbar is rebuilt", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({ prompt: async () => "<p>Custom corrected</p>", destroy() {} }),
+      };
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+    });
+
+    await page.getByRole("button", { name: "Writing assistant" }).click();
+    await page.getByRole("menuitem", { name: "Custom instruction…" }).click();
+    const instruction = page.locator(".rt-instruction-panel");
+    await instruction.locator("textarea").fill("Make it warmer");
+    await page.evaluate(() => rt._buildToolbar());
+    await expect(instruction).toBeVisible();
+    await expect(instruction.locator("textarea")).toBeFocused();
+    await expect(instruction.locator("textarea")).toHaveValue("Make it warmer");
+
+    await page.getByRole("button", { name: "Generate" }).click();
+    const preview = page.locator(".rt-assistant-preview");
+    await expect(preview).toBeVisible();
+    await page.evaluate(() => rt._buildToolbar());
+    await expect(preview).toBeVisible();
+    await expect(page.getByRole("button", { name: "Apply correction" })).toBeFocused();
   });
 
   test("keeps preview actions visible in a short viewport", async ({ page }) => {
@@ -1405,13 +1475,14 @@ test.describe("writing assistant", () => {
     });
 
     await page.getByRole("button", { name: "Writing assistant" }).click();
+    const assistantButton = page.getByRole("button", { name: "Writing assistant" });
     await page.getByRole("menuitem", { name: "Proofread" }).click();
-    await page.waitForFunction(() => rt._assistantBusy);
+    await expect(assistantButton).toBeDisabled();
     await page.evaluate(() => {
       rt.setHTML("<p>Changed meanwhile</p>");
       window.resolveAssistant();
     });
-    await page.waitForFunction(() => !rt._assistantBusy);
+    await expect(assistantButton).toBeEnabled();
     await expect(page.locator(".rt-assistant-preview")).toBeHidden();
     await expect(page.locator("#note")).toHaveValue("<p>Changed meanwhile</p>");
   });
@@ -1495,8 +1566,12 @@ test.describe("writing assistant", () => {
   }) => {
     await open(page);
     await page.evaluate(() => {
+      window.availabilityCalls = 0;
       window.LanguageModel = {
-        availability: async () => "available",
+        availability: async () => {
+          window.availabilityCalls += 1;
+          return "available";
+        },
         create: async () => ({ prompt: async () => "<p>x</p>", destroy() {} }),
       };
       mount({ options: { toolbar: "bold || ai" } });
@@ -1504,21 +1579,29 @@ test.describe("writing assistant", () => {
     expect(await page.locator('[data-command="ai"]').count()).toBe(0);
 
     await page.evaluate(() => {
-      window.LanguageModel.availability = async () => "unavailable";
+      window.LanguageModel.availability = async () => {
+        window.availabilityCalls += 1;
+        return "unavailable";
+      };
       mount({ options: { toolbar: "bold || ai", writingAssistant: "auto" } });
     });
-    await page.waitForFunction(() => rt._assistantAvailability === "unavailable");
+    await page.waitForFunction(() => window.availabilityCalls === 1);
+    await flushMicrotasks(page);
     expect(await page.locator('[data-command="ai"]').count()).toBe(0);
 
     await page.evaluate(() => {
-      window.LanguageModel.availability = async () => "available";
+      window.LanguageModel.availability = async () => {
+        window.availabilityCalls += 1;
+        return "available";
+      };
       document.body.insertAdjacentHTML(
         "beforeend",
         '<div class="editor-badge-toolbar"><img src="chrome-extension://pkfmoknmnkbidlniedaloiijibdpjjmm/icon.png"></div>',
       );
       mount({ options: { toolbar: "bold || ai", writingAssistant: "auto" } });
     });
-    await page.waitForFunction(() => rt._assistantAvailability === "available");
+    await page.waitForFunction(() => window.availabilityCalls === 2);
+    await flushMicrotasks(page);
     expect(await page.locator('[data-command="ai"]').count()).toBe(0);
 
     await page.evaluate(() =>

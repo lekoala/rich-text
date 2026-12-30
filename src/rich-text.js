@@ -1,4 +1,4 @@
-import { autoUpdate, reposition, repositionAt } from "@lekoala/floating";
+import { autoUpdate, repositionAt } from "@lekoala/floating";
 import Squire from "squire-rte";
 import {
   isEditorEmpty,
@@ -124,6 +124,9 @@ let uid = 0;
  * Small, opinionated Squire adapter. The supplied textarea remains the form-value owner.
  */
 export class RichText {
+  /** @type {import("./writing-assistant.js").WritingAssistant | null} */
+  #assistant = null;
+
   /**
    * @param {HTMLTextAreaElement} source
    * @param {RichTextOptions} [options]
@@ -188,31 +191,8 @@ export class RichText {
     this._activeSuggestion = 0;
     /** @type {(() => void) | null} */
     this._stopSuggestionAutoUpdate = null;
-    this._assistantAvailability = "pending";
-    this._assistantExternal = false;
-    this._assistantContextFocusChecked = false;
-    /** @type {typeof import("./writing-assistant.js") | null} */
-    this._assistantModule = null;
-    /** @type {import("./writing-assistant.js").NativeWritingAssistant | null} */
-    this._assistant = null;
-    /** @type {AbortController | null} */
-    this._assistantAbort = null;
-    this._assistantRequest = 0;
-    this._assistantBusy = false;
-    /** @type {{ action: string, html: string, sourceHtml: string } | null} */
-    this._assistantPending = null;
-    /** @type {(() => void) | null} */
-    this._stopAssistantMenuUpdate = null;
     /** @type {LinkPanel | null} */
     this.linkPanel = null;
-    /** @type {AnchoredPanel | null} */
-    this.assistantPreviewPanel = null;
-    /** @type {import("./writing-assistant.js").WritingInstructionPanel | null} */
-    this.assistantInstructionPanel = null;
-    /** @type {HTMLDivElement | null} */
-    this.assistantMenu = null;
-    /** @type {HTMLDivElement | null} */
-    this.assistantPreview = null;
 
     this.shell = source.ownerDocument.createElement("div");
     this.shell.className = "rt-shell";
@@ -248,7 +228,7 @@ export class RichText {
     this._bind();
     this._setEditorHTML(source.value);
     this._syncEditableState();
-    this._setupWritingAssistant();
+    this.#setupWritingAssistant();
   }
 
   /** @returns {string} */
@@ -343,19 +323,14 @@ export class RichText {
     clearTimeout(this._resetTimer);
     this._suggestionAbort?.abort();
     this._stopSuggestionAutoUpdate?.();
-    this._assistantAbort?.abort();
-    this._assistant?.destroy();
-    this._stopAssistantMenuUpdate?.();
+    this.#assistant?.dispose();
     this.linkPanel?.destroy();
-    this.assistantInstructionPanel?.destroy();
-    this.assistantPreviewPanel?.destroy();
     this._controller.abort();
     this._contextController?.abort();
     this._sourceObserver?.disconnect();
     this._fieldsetObserver?.disconnect();
     this.squire.destroy();
     this.suggestionPopup.remove();
-    this.assistantMenu?.remove();
     this.shell.remove();
 
     for (const { label, id } of this._generatedLabelIds) {
@@ -460,10 +435,7 @@ export class RichText {
       case "input": {
         const before = this.source.value;
         this._syncFromEditor(true);
-        if (this.source.value !== before) {
-          this._cancelAssistantRequest();
-          this._closeAssistantPreview();
-        }
+        if (this.source.value !== before) this.#assistant?.invalidate();
         if (!this._composing) this._updateSuggestion();
         break;
       }
@@ -496,8 +468,6 @@ export class RichText {
     const target = event.target instanceof Node ? event.target : null;
     const inSurface = Boolean(target && (target === this.surface || this.surface.contains(target)));
     const inToolbar = Boolean(target && this.toolbar.contains(target));
-    const inAssistantMenu = Boolean(target && this.assistantMenu?.contains(target));
-    const inAssistantPreview = Boolean(target && this.assistantPreview?.contains(target));
     if (inSurface && !this.editable && ["beforeinput", "cut", "paste", "drop"].includes(event.type)) {
       event.preventDefault();
       event.stopPropagation();
@@ -507,7 +477,6 @@ export class RichText {
     switch (event.type) {
       case "keydown":
         if (inSurface) this._onEditorKeydown(/** @type {KeyboardEvent} */ (event));
-        else if (inAssistantMenu) this._onAssistantMenuKeydown(/** @type {KeyboardEvent} */ (event));
         else if (inToolbar) this._onToolbarKeydown(/** @type {KeyboardEvent} */ (event));
         break;
       case "cut":
@@ -522,14 +491,10 @@ export class RichText {
       case "mousedown":
         // Pointer use of the toolbar keeps focus, and the selection, in the editor. Keyboard users still
         // reach the buttons with Tab (roving tabindex).
-        if ((inToolbar || inAssistantMenu) && target instanceof Element && target.closest("button")) {
-          event.preventDefault();
-        }
+        if (inToolbar && target instanceof Element && target.closest("button")) event.preventDefault();
         break;
       case "click":
         if (inToolbar) this._onToolbarClick(event);
-        else if (inAssistantMenu || inAssistantPreview) this._onAssistantClick(event);
-        else this._closeAssistantMenu();
         break;
       case "compositionstart":
         this._composing = true;
@@ -549,10 +514,6 @@ export class RichText {
         }
         if (inToolbar) this._rememberToolbarButton(target);
         if (!inSurface) this._closeSuggestions();
-        if (!this._assistantContextFocusChecked) {
-          this._assistantContextFocusChecked = true;
-          this._refreshWritingAssistantContext();
-        }
         break;
       }
       case "focusout":
@@ -561,7 +522,6 @@ export class RichText {
           const active = this.source.ownerDocument.activeElement;
           if (active && this.shell.contains(active)) return;
           this._closeSuggestions();
-          this._closeAssistantMenu();
           this._finishFocusSession();
         });
         break;
@@ -630,7 +590,6 @@ export class RichText {
       if (Number.isInteger(index)) this._selectSuggestion(index);
     } else if (!this.shell.contains(target)) {
       this._closeSuggestions();
-      this._closeAssistantMenu();
     }
   }
 
@@ -644,10 +603,6 @@ export class RichText {
     /** @type {Array<[AnchoredPanel, string]>} */
     const anchoredPanels = [];
     if (this.linkPanel?.panel.isOpen) anchoredPanels.push([this.linkPanel.panel, "link"]);
-    if (this.assistantInstructionPanel?.panel.isOpen) {
-      anchoredPanels.push([this.assistantInstructionPanel.panel, "ai"]);
-    }
-    if (this.assistantPreviewPanel?.isOpen) anchoredPanels.push([this.assistantPreviewPanel, "ai"]);
     this.toolbar.replaceChildren();
     const sections = toolbarSections(this.options.toolbar);
     for (const commands of sections.start) {
@@ -674,6 +629,10 @@ export class RichText {
       if (anchor instanceof HTMLButtonElement) panel.reanchor(anchor);
       else panel.close("rebuild", false);
     }
+    const aiAnchor = [...this.toolbar.querySelectorAll("button[data-command]")].find(
+      (button) => button instanceof HTMLButtonElement && button.dataset.command === "ai" && !button.disabled,
+    );
+    this.#assistant?.reanchor(aiAnchor instanceof HTMLButtonElement ? aiAnchor : null);
     if (!activeCommand) return;
     const replacement = [...this.toolbar.querySelectorAll("button[data-command]")].find(
       (button) =>
@@ -704,7 +663,7 @@ export class RichText {
     group.className = "rt-group";
     group.setAttribute("role", "group");
     for (const command of commands) {
-      if (command === "ai" && !this._assistantVisible()) continue;
+      if (command === "ai" && !this.#assistant?.visible) continue;
       const config = BUTTONS[command];
       if (!config) continue;
       const override = this.options.buttons[command] ?? {};
@@ -728,321 +687,71 @@ export class RichText {
     return group.children.length ? group : null;
   }
 
-  /** @returns {boolean} */
-  _assistantVisible() {
-    return (
-      this.options.writingAssistant !== false &&
-      this._assistantAvailability === "available" &&
-      (this.options.writingAssistant === "native" || !this._assistantExternal)
-    );
-  }
-
-  async _setupWritingAssistant() {
-    if (!this.options.writingAssistant) return;
+  async #setupWritingAssistant() {
+    const mode = this.options.writingAssistant;
+    if (!mode) return;
     try {
-      const module = await import("./writing-assistant.js");
+      const { WritingAssistant } = await import("./writing-assistant.js");
       if (this._disposed) return;
-      this._assistantModule = module;
-      const language = this._assistantLanguage();
-      const available = await module.hasNativeWritingAssistant(language);
-      if (this._disposed) return;
-      this._assistantAvailability = available ? "available" : "unavailable";
-      if (!available) return;
-      this._assistant = new module.NativeWritingAssistant(language);
-      this._refreshWritingAssistantContext();
-      if (this._assistantVisible()) this._buildToolbar();
+      this.#assistant = new WritingAssistant(
+        {
+          shell: this.shell,
+          toolbar: this.toolbar,
+          surface: this.surface,
+          source: this.source,
+          editable: () => this.editable,
+          getHTML: () => this.source.value,
+          sanitizeHTML: (html) => this.#sanitizeHTML(html),
+          replaceHTML: (html) => this.#replaceDocumentHTML(html),
+          focusEditor: () => this.squire.focus(),
+          closeTransientUI: () => {
+            this._cancelLinkRequest();
+            this._closeSuggestions();
+          },
+          reportError: (action, error) => {
+            this.source.dispatchEvent(
+              new CustomEvent("richtext:assistanterror", { bubbles: true, detail: { action, error } }),
+            );
+          },
+          rebuildToolbar: () => {
+            if (!this._disposed) this._buildToolbar();
+          },
+          updateToolbar: () => {
+            if (!this._disposed) this._updateToolbarState();
+          },
+        },
+        mode,
+      );
     } catch {
-      if (!this._disposed) this._assistantAvailability = "unavailable";
+      // Native writing assistance is optional: a browser/module failure simply leaves the command hidden.
     }
   }
 
-  /** @returns {string} */
-  _assistantLanguage() {
-    const doc = this.source.ownerDocument;
-    const value = this.source.closest("[lang]")?.getAttribute("lang") || doc.documentElement.lang || "en";
-    return value.split("-")[0].toLowerCase() || "en";
+  /**
+   * Sanitize an external whole-document fragment through the same mandatory policy as editor insertion.
+   * @param {string} html
+   * @returns {string}
+   */
+  #sanitizeHTML(html) {
+    const container = this.source.ownerDocument.createElement("div");
+    container.append(sanitizeToDOMFragment(html, this.squire));
+    return container.innerHTML;
   }
 
-  _refreshWritingAssistantContext() {
-    if (this.options.writingAssistant !== "auto" || !this._assistantModule) return;
-    if (!this._assistantModule.hasGrammit(this.source.ownerDocument)) return;
-    if (this._assistantExternal) return;
-    this._assistantExternal = true;
-    this._closeAssistantMenu();
-    this._closeAssistantPreview();
-    this._buildToolbar();
-  }
-
-  _ensureAssistantUi() {
-    if (this.assistantMenu && this.assistantPreviewPanel) return;
-    const doc = this.source.ownerDocument;
-
-    const menu = doc.createElement("div");
-    menu.className = "rt-assistant-menu";
-    menu.id = `rt-assistant-menu-${++uid}`;
-    menu.setAttribute("role", "menu");
-    menu.setAttribute("aria-label", "Writing assistant actions");
-    menu.hidden = true;
-    if ("showPopover" in menu) menu.setAttribute("popover", "manual");
-    for (const [action, label] of [
-      ["proofread", "Proofread"],
-      ["rewrite", "Rewrite"],
-      ["shorten", "Shorten"],
-      ["expand", "Expand"],
-      ["custom", "Custom instruction…"],
-    ]) {
-      const item = doc.createElement("button");
-      item.type = "button";
-      item.className = "rt-assistant-action";
-      item.dataset.assistantAction = action;
-      item.setAttribute("role", "menuitem");
-      item.textContent = label;
-      menu.append(item);
-    }
-    this.shell.append(menu);
-
-    const previewPanel = new AnchoredPanel({
-      document: doc,
-      parent: this.shell,
-      className: "rt-panel rt-assistant-preview",
-      label: "Writing assistant suggestion",
-      onClose: () => {
-        this._assistantPending = null;
-      },
-    });
-    const preview = /** @type {HTMLDivElement} */ (previewPanel.element);
-    const meta = doc.createElement("div");
-    meta.className = "rt-assistant-meta";
-    meta.dataset.assistantMeta = "";
-    const content = doc.createElement("div");
-    content.className = "rt-assistant-content";
-    content.dataset.assistantContent = "";
-    const actions = doc.createElement("div");
-    actions.className = "rt-assistant-actions rt-panel-actions";
-    const apply = doc.createElement("button");
-    apply.type = "button";
-    apply.className = "rt-panel-primary";
-    apply.dataset.assistantApply = "";
-    apply.textContent = "Apply correction";
-    const dismiss = doc.createElement("button");
-    dismiss.type = "button";
-    dismiss.dataset.assistantDismiss = "";
-    dismiss.textContent = "Dismiss";
-    actions.append(apply, dismiss);
-    preview.append(meta, content, actions);
-
-    const InstructionPanel = this._assistantModule?.WritingInstructionPanel;
-    if (InstructionPanel) this.assistantInstructionPanel = new InstructionPanel(this.shell);
-
-    this.assistantMenu = menu;
-    this.assistantPreview = preview;
-    this.assistantPreviewPanel = previewPanel;
-  }
-
-  /** @returns {HTMLButtonElement | null} */
-  _assistantButton() {
-    const button = this.toolbar.querySelector('[data-command="ai"]');
-    return button instanceof HTMLButtonElement ? button : null;
-  }
-
-  _toggleAssistantMenu() {
-    if (this.assistantMenu && !this.assistantMenu.hidden) this._closeAssistantMenu();
-    else this._openAssistantMenu();
-  }
-
-  _openAssistantMenu() {
-    if (!this._assistantVisible() || this._assistantBusy || !this.editable) return;
-    this._cancelLinkRequest();
-    this._closeAssistantInstruction();
-    this._closeAssistantPreview();
-    this._ensureAssistantUi();
-    const menu = this.assistantMenu;
-    const button = this._assistantButton();
-    if (!menu || !button) return;
-    button.setAttribute("aria-controls", menu.id);
-    menu.hidden = false;
-    if (menu.hasAttribute("popover")) {
-      try {
-        if (!menu.matches(":popover-open")) menu.showPopover();
-      } catch {
-        // hidden=false remains the functional fallback.
-      }
-    }
-    reposition(button, menu, { placement: "bottom-end", distance: 4 });
-    this._stopAssistantMenuUpdate?.();
-    this._stopAssistantMenuUpdate = autoUpdate(button, menu, () =>
-      reposition(button, menu, { placement: "bottom-end", distance: 4 }),
-    );
-    button.setAttribute("aria-expanded", "true");
-    menu.querySelector("button")?.focus();
-  }
-
-  _closeAssistantMenu() {
-    const menu = this.assistantMenu;
-    this._assistantButton()?.setAttribute("aria-expanded", "false");
-    this._stopAssistantMenuUpdate?.();
-    this._stopAssistantMenuUpdate = null;
-    if (!menu) return;
-    if (menu.hasAttribute("popover")) {
-      try {
-        if (menu.matches(":popover-open")) menu.hidePopover();
-      } catch {
-        // hidden below is the fallback.
-      }
-    }
-    menu.hidden = true;
-  }
-
-  /** @param {KeyboardEvent} event */
-  _onAssistantMenuKeydown(event) {
-    const menu = this.assistantMenu;
-    if (!menu) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      this._closeAssistantMenu();
-      this._assistantButton()?.focus();
-      return;
-    }
-    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-    const items = [...menu.querySelectorAll("button")].filter((item) => item instanceof HTMLButtonElement);
-    if (!items.length) return;
-    let index = items.indexOf(/** @type {HTMLButtonElement} */ (event.target));
-    if (event.key === "Home") index = 0;
-    else if (event.key === "End") index = items.length - 1;
-    else index = (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
-    event.preventDefault();
-    items[index]?.focus();
-  }
-
-  /** @param {Event} event */
-  _onAssistantClick(event) {
-    const target = event.target instanceof Element ? event.target : null;
-    if (!target) return;
-    const action = target.closest("[data-assistant-action]");
-    if (action instanceof HTMLElement && this.assistantMenu?.contains(action)) {
-      this._closeAssistantMenu();
-      this.squire.focus();
-      this._runAssistantAction(action.dataset.assistantAction ?? "");
-      return;
-    }
-    if (target.closest("[data-assistant-apply]")) this._applyAssistantPreview();
-    else if (target.closest("[data-assistant-dismiss]")) this._dismissAssistantPreview();
-  }
-
-  _cancelAssistantRequest() {
-    this._assistantRequest += 1;
-    this._assistantAbort?.abort();
-    this._assistantAbort = null;
-    if (!this._assistantBusy) return;
-    this._assistantBusy = false;
-    if (!this._disposed) this._updateToolbarState();
-  }
-
-  /** @returns {Promise<string | null>} */
-  _requestAssistantInstruction() {
-    this._ensureAssistantUi();
-    const button = this._assistantButton();
-    if (!this.assistantInstructionPanel || !button) return Promise.resolve(null);
-    this._cancelLinkRequest();
-    this._closeAssistantPreview();
-    return this.assistantInstructionPanel.request(button);
-  }
-
-  /** @param {string} action */
-  async _runAssistantAction(action) {
-    if (!this._assistant || !this._assistantVisible() || !this.editable || this._assistantBusy) return;
-    let customInstruction;
-    if (action === "custom") {
-      customInstruction = await this._requestAssistantInstruction();
-      if (!customInstruction?.trim() || this._disposed || !this.editable) return;
-    }
-    this._cancelLinkRequest();
-    const html = this.source.value;
-    if (!html.trim()) return;
-
-    const request = ++this._assistantRequest;
-    this._assistantAbort?.abort();
-    const controller = new AbortController();
-    this._assistantAbort = controller;
-    this._assistantBusy = true;
-    this._closeAssistantPreview();
-    this._updateToolbarState();
-
-    try {
-      const corrected = await this._assistant.transform(html, action, customInstruction, controller.signal);
-      if (this._disposed || controller.signal.aborted || request !== this._assistantRequest) return;
-      if (this.source.value !== html) return;
-      const doc = this.source.ownerDocument;
-      const container = doc.createElement("div");
-      container.append(sanitizeToDOMFragment(corrected, this.squire));
-      const sanitized = container.innerHTML;
-      if (!this._assistantModule?.hasAssistantContent(sanitized, doc)) {
-        throw new Error("The writing assistant returned an empty correction.");
-      }
-      if (!this._assistantModule.mentionsPreserved(html, sanitized, doc)) {
-        throw new Error("The writing assistant changed a structured mention.");
-      }
-      this._assistantPending = { action, html: sanitized, sourceHtml: html };
-      this._showAssistantPreview();
-    } catch (error) {
-      if (!controller.signal.aborted && !this._disposed) {
-        this.source.dispatchEvent(
-          new CustomEvent("richtext:assistanterror", { bubbles: true, detail: { action, error } }),
-        );
-      }
-    } finally {
-      if (request === this._assistantRequest) {
-        this._assistantAbort = null;
-        this._assistantBusy = false;
-        if (!this._disposed) this._updateToolbarState();
-      }
-    }
-  }
-
-  _showAssistantPreview() {
-    const pending = this._assistantPending;
-    if (!pending) return;
-    this._ensureAssistantUi();
-    const preview = this.assistantPreview;
-    const button = this._assistantButton();
-    if (!preview || !button) return;
-    const meta = preview.querySelector("[data-assistant-meta]");
-    const content = preview.querySelector("[data-assistant-content]");
-    if (meta) meta.textContent = `${pending.action} · on your device`;
-    if (content) content.replaceChildren(sanitizeToDOMFragment(pending.html, this.squire));
-    const active = this.source.ownerDocument.activeElement;
-    const focusPreview = Boolean(active && (active === this.surface || this.toolbar.contains(active)));
-    this.assistantPreviewPanel?.open(button, { focus: focusPreview });
-  }
-
-  _closeAssistantPreview() {
-    this._assistantPending = null;
-    this.assistantPreviewPanel?.close("programmatic", false);
-  }
-
-  _applyAssistantPreview() {
-    const pending = this._assistantPending;
-    if (!pending || !this.editable) return;
-    if (this.source.value !== pending.sourceHtml) {
-      this._closeAssistantPreview();
-      return;
-    }
-    this._closeAssistantPreview();
+  /**
+   * Replace the whole document as one undoable edit. Container blocks must not capture the replacement:
+   * lifting quotes and reselecting the root happens before Squire's mutation observer coalesces the edit.
+   * @param {string} html
+   */
+  #replaceDocumentHTML(html) {
+    if (!this.editable) return;
     const range = this.source.ownerDocument.createRange();
-    // Replacing the whole document must not insert the correction inside an old container block. Lift
-    // quotes first, then reselect the root contents; both operations happen before the mutation observer
-    // runs, so Squire keeps them in one undoable edit.
     range.selectNodeContents(this.surface);
     this.squire.setSelection(range);
     if (this.surface.querySelector("blockquote")) this.squire.removeQuote();
     range.selectNodeContents(this.surface);
     this.squire.setSelection(range);
-    this.squire.insertHTML(pending.html);
-    this.squire.focus();
-  }
-
-  _dismissAssistantPreview() {
-    this._closeAssistantPreview();
+    this.squire.insertHTML(html);
     this.squire.focus();
   }
 
@@ -1094,7 +803,6 @@ export class RichText {
     const button = event.target instanceof Element ? event.target.closest("button[data-command]") : null;
     if (!(button instanceof HTMLButtonElement) || button.disabled || !this.editable) return;
     const command = button.dataset.command ?? "";
-    if (command !== "ai") this._closeAssistantMenu();
     await this._executeCommand(command);
     if (!this._disposed) this._updateToolbarState();
   }
@@ -1131,7 +839,7 @@ export class RichText {
         editor.redo();
         break;
       case "ai":
-        this._toggleAssistantMenu();
+        this.#assistant?.toggle();
         return;
       default:
         return;
@@ -1157,19 +865,13 @@ export class RichText {
   _requestLinkWithPanel(href) {
     const button = this.toolbar.querySelector('[data-command="link"]');
     if (!(button instanceof HTMLButtonElement)) return Promise.resolve(null);
-    this._closeAssistantMenu();
-    this._closeAssistantInstruction();
-    this._closeAssistantPreview();
+    this.#assistant?.closeOverlays();
     this._closeSuggestions();
     this._ensureLinkPanel();
     return /** @type {LinkPanel} */ (this.linkPanel).request(button, {
       href,
       canRemove: Boolean(href),
     });
-  }
-
-  _closeAssistantInstruction() {
-    this.assistantInstructionPanel?.cancel();
   }
 
   async _toggleLink() {
@@ -1235,7 +937,7 @@ export class RichText {
       if (config?.toggle) button.setAttribute("aria-pressed", String(this.squire.hasFormat(config.toggle)));
       if (command === "undo") button.disabled = !this._canUndo || !this.editable;
       else if (command === "redo") button.disabled = !this._canRedo || !this.editable;
-      else if (command === "ai") button.disabled = !this.editable || this._assistantBusy;
+      else if (command === "ai") button.disabled = !this.editable || Boolean(this.#assistant?.busy);
       else button.disabled = !this.editable;
     }
     this._syncToolbarTabStops();
@@ -1247,10 +949,7 @@ export class RichText {
     clearTimeout(this._resetTimer);
     this._resetPending = false;
     this._cancelLinkRequest();
-    this._cancelAssistantRequest();
-    this._closeAssistantInstruction();
-    this._closeAssistantMenu();
-    this._closeAssistantPreview();
+    this.#assistant?.reset();
     this._closeSuggestions();
     this._settingEditor = true;
     try {
@@ -1346,10 +1045,7 @@ export class RichText {
     if (!this.editable) {
       // Re-enabling the editor must not revive a link answer requested before it became non-editable.
       this._cancelLinkRequest();
-      this._cancelAssistantRequest();
-      this._closeAssistantInstruction();
-      this._closeAssistantMenu();
-      this._closeAssistantPreview();
+      this.#assistant?.reset();
       this._closeSuggestions();
     }
     this._updateToolbarState();
