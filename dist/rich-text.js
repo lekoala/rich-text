@@ -807,6 +807,7 @@ ${html}`, {
       const cancel = doc.createElement("button");
       cancel.type = "button";
       cancel.textContent = labels.instructionCancel;
+      this.cancel = cancel;
       this.enable = doc.createElement("button");
       this.enable.type = "button";
       this.enable.className = "rt-panel-primary";
@@ -825,7 +826,17 @@ ${html}`, {
       this.panel.open(anchor);
     }
     setState(downloading, percent) {
+      const enableHadFocus = this.panel.element.ownerDocument.activeElement === this.enable;
       this.enable.hidden = downloading;
+      if (downloading) {
+        this.enable.removeAttribute("data-panel-initial-focus");
+        this.cancel.dataset.panelInitialFocus = "";
+      } else {
+        this.cancel.removeAttribute("data-panel-initial-focus");
+        this.enable.dataset.panelInitialFocus = "";
+      }
+      if (enableHadFocus)
+        this.cancel.focus();
       this.progressWrap.hidden = !downloading;
       if (!downloading)
         return;

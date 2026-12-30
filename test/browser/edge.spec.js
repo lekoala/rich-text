@@ -1421,6 +1421,7 @@ test.describe("writing assistant", () => {
     await expect(page.getByRole("button", { name: "Enable AI" })).toBeFocused();
     await page.getByRole("button", { name: "Enable AI" }).click();
     await expect(panel.locator("progress")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
     expect(await page.evaluate(() => window.createCalls)).toBe(1);
 
     await page.evaluate(() => window.downloadProgress({ loaded: 0.4 }));
@@ -1474,6 +1475,7 @@ test.describe("writing assistant", () => {
     await expect(panel).toBeVisible();
     await expect(panel.locator("progress")).toBeVisible();
     await expect(page.getByRole("button", { name: "Enable AI" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
     expect(await page.evaluate(() => window.createCalls)).toBe(1);
 
     await page.evaluate(() => window.downloadProgress({ loaded: 0.65 }));
