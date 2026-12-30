@@ -244,7 +244,7 @@ The `ai` toolbar command integrates the browser's experimental on-device Prompt 
 already usable. It is disabled by default:
 
 ```js
-box.options = { writingAssistant: "auto" };
+box.options = { ...box.options, writingAssistant: "auto" };
 ```
 
 ```html
