@@ -159,9 +159,9 @@ export class AnchoredPanel {
   }
 
   _focusInitial() {
-    const target = this.element.querySelector(
-      "[data-panel-initial-focus], input, textarea, select, button, [tabindex]",
-    );
+    const target =
+      this.element.querySelector("[data-panel-initial-focus]") ??
+      this.element.querySelector("input, textarea, select, button, [tabindex]");
     if (target instanceof HTMLElement) target.focus();
   }
 }

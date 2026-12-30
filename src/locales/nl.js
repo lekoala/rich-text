@@ -13,5 +13,10 @@ export default {
   previewLabel: "Suggestie van de schrijfassistent",
   previewApply: "Correctie toepassen",
   previewDismiss: "Negeren",
-  previewMeta: "{action} · op dit apparaat",
+  previewMeta: "{action}",
+  activationTitle: "Schrijfassistent",
+  activationDescription:
+    "Je browser ondersteunt lokale AI. Er is een eenmalige modeldownload nodig om schrijfassistentie in te schakelen.",
+  activationEnable: "AI inschakelen",
+  activationProgress: "Het taalmodel wordt gedownload… {percent}%",
 };

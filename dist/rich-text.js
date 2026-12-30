@@ -519,7 +519,7 @@
       reposition(this._anchor, this.element, { placement: this.placement, distance: 4 });
     }
     _focusInitial() {
-      const target = this.element.querySelector("[data-panel-initial-focus], input, textarea, select, button, [tabindex]");
+      const target = this.element.querySelector("[data-panel-initial-focus]") ?? this.element.querySelector("input, textarea, select, button, [tabindex]");
       if (target instanceof HTMLElement)
         target.focus();
     }
@@ -542,19 +542,20 @@
   function languageModel() {
     return globalThis.LanguageModel ?? null;
   }
-  async function hasNativeWritingAssistant(language) {
+  async function nativeWritingAssistantAvailability(language) {
     const model = languageModel();
     if (!model)
-      return false;
+      return "unavailable";
     try {
       const availability = await model.availability({
         expectedInputs: [{ type: "text", languages: [language] }],
         expectedOutputs: [{ type: "text", languages: [language] }]
       });
-      return availability === "available";
-    } catch {
-      return false;
-    }
+      if (["unavailable", "downloadable", "downloading", "available"].includes(availability)) {
+        return availability;
+      }
+    } catch {}
+    return "unavailable";
   }
   function hasGrammit(root) {
     return Boolean(root.querySelector('.editor-badge-toolbar img[src^="chrome-extension://pkfmoknmnkbidlniedaloiijibdpjjmm/"]'));
@@ -612,6 +613,43 @@
       this.language = language;
       this._sessionPromises = new Set;
       this._sessions = new Set;
+      this._activationPromise = null;
+    }
+    async activate(onProgress, signal) {
+      if (this._activationPromise) {
+        await this._activationPromise;
+        return;
+      }
+      const model = languageModel();
+      if (!model)
+        throw new Error("The native language model is unavailable.");
+      const promise = model.create({
+        expectedInputs: [{ type: "text", languages: [this.language] }],
+        expectedOutputs: [{ type: "text", languages: [this.language] }],
+        initialPrompts: [{ role: "system", content: SYSTEM_PROMPT }],
+        signal,
+        monitor(monitor) {
+          monitor.addEventListener("downloadprogress", (event) => {
+            const loaded = Number(event.loaded);
+            const total = Number(event.total);
+            if (!Number.isFinite(loaded))
+              return;
+            const ratio = Number.isFinite(total) && total > 0 ? loaded / total : loaded;
+            const percent = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+            onProgress(percent);
+          });
+        }
+      });
+      this._activationPromise = promise;
+      this._sessionPromises.add(promise);
+      try {
+        const session = await promise;
+        session.destroy?.();
+      } finally {
+        this._sessionPromises.delete(promise);
+        if (this._activationPromise === promise)
+          this._activationPromise = null;
+      }
     }
     async _session() {
       const model = languageModel();
@@ -738,6 +776,75 @@ ${html}`, {
     }
   }
 
+  class WritingActivationPanel {
+    constructor(parent, labels, { onEnable, onCancel }) {
+      const doc = parent.ownerDocument;
+      this.labels = labels;
+      this.panel = new AnchoredPanel({
+        document: doc,
+        parent,
+        className: "rt-panel rt-activation-panel",
+        label: labels.activationTitle
+      });
+      const title = doc.createElement("div");
+      title.className = "rt-panel-title";
+      title.textContent = labels.activationTitle;
+      const description = doc.createElement("p");
+      description.className = "rt-activation-description";
+      description.textContent = labels.activationDescription;
+      this.progressWrap = doc.createElement("div");
+      this.progressWrap.className = "rt-activation-progress";
+      this.progressWrap.hidden = true;
+      this.progress = doc.createElement("progress");
+      this.progress.max = 100;
+      this.progress.setAttribute("aria-label", labels.activationTitle);
+      this.status = doc.createElement("div");
+      this.status.className = "rt-activation-status";
+      this.status.setAttribute("aria-live", "polite");
+      this.progressWrap.append(this.progress, this.status);
+      const actions = doc.createElement("div");
+      actions.className = "rt-panel-actions";
+      const cancel = doc.createElement("button");
+      cancel.type = "button";
+      cancel.textContent = labels.instructionCancel;
+      this.enable = doc.createElement("button");
+      this.enable.type = "button";
+      this.enable.className = "rt-panel-primary";
+      this.enable.textContent = labels.activationEnable;
+      this.enable.dataset.panelInitialFocus = "";
+      actions.append(cancel, this.enable);
+      this.panel.element.append(title, description, this.progressWrap, actions);
+      cancel.addEventListener("click", () => {
+        this.panel.close("cancel", false);
+        onCancel();
+      });
+      this.enable.addEventListener("click", onEnable);
+    }
+    open(anchor, downloading, percent) {
+      this.setState(downloading, percent);
+      this.panel.open(anchor);
+    }
+    setState(downloading, percent) {
+      this.enable.hidden = downloading;
+      this.progressWrap.hidden = !downloading;
+      if (!downloading)
+        return;
+      if (percent == null) {
+        this.progress.removeAttribute("value");
+        this.status.textContent = "";
+        return;
+      }
+      this.progress.value = percent;
+      this.status.textContent = this.labels.activationProgress.replaceAll("{percent}", String(percent));
+    }
+    close() {
+      this.panel.close("programmatic", false);
+    }
+    destroy() {
+      this.panel.destroy();
+    }
+  }
+
   class WritingAssistant {
     #host;
     #mode;
@@ -756,6 +863,10 @@ ${html}`, {
     #previewPanel = null;
     #preview = null;
     #instructionPanel = null;
+    #activationPanel = null;
+    #activationAbort = null;
+    #activating = false;
+    #activationProgress = null;
     #controller = new AbortController;
     #disposed = false;
     constructor(host, mode, labels = {}) {
@@ -785,12 +896,22 @@ ${html}`, {
       this.#setup();
     }
     get visible() {
-      return this.#availability === "available" && (this.#mode === "native" || !this.#external);
+      return ["downloadable", "downloading", "available"].includes(this.#availability) && (this.#mode === "native" || !this.#external);
+    }
+    get popupType() {
+      return this.#availability === "available" ? "menu" : "dialog";
     }
     get busy() {
       return this.#busy;
     }
     toggle() {
+      if (this.#availability !== "available") {
+        if (this.#activationPanel?.panel.isOpen)
+          this.#closeActivation();
+        else
+          this.#openActivation();
+        return;
+      }
       if (this.#menuPanel?.isOpen)
         this.#closeMenu();
       else
@@ -806,10 +927,17 @@ ${html}`, {
     }
     closeOverlays() {
       this.#closeInstruction();
+      this.#closeActivation();
       this.#closeMenu();
       this.#closePreview();
     }
     reanchor(anchor) {
+      if (this.#activationPanel?.panel.isOpen) {
+        if (anchor)
+          this.#activationPanel.panel.reanchor(anchor);
+        else
+          this.#activationPanel.panel.close("rebuild", false);
+      }
       if (this.#instructionPanel?.panel.isOpen) {
         if (anchor)
           this.#instructionPanel.panel.reanchor(anchor);
@@ -840,8 +968,10 @@ ${html}`, {
         return;
       this.#disposed = true;
       this.#cancelRequest();
+      this.#activationAbort?.abort();
       this.closeOverlays();
       this.#instructionPanel?.destroy();
+      this.#activationPanel?.destroy();
       this.#previewPanel?.destroy();
       this.#menuPanel?.destroy();
       this.#controller.abort();
@@ -863,11 +993,11 @@ ${html}`, {
     async #setup() {
       try {
         const language = this.#language();
-        const available = await hasNativeWritingAssistant(language);
+        const availability = await nativeWritingAssistantAvailability(language);
         if (this.#disposed)
           return;
-        this.#availability = available ? "available" : "unavailable";
-        if (!available)
+        this.#availability = availability;
+        if (availability === "unavailable")
           return;
         this.#model = new NativeWritingAssistant(language);
         this.#refreshContext();
@@ -892,7 +1022,7 @@ ${html}`, {
       this.#host.rebuildToolbar();
     }
     #ensureUi() {
-      if (this.#menu && this.#previewPanel)
+      if (this.#menu && this.#previewPanel && this.#activationPanel)
         return;
       const doc = this.#doc();
       const menuPanel = new AnchoredPanel({
@@ -967,16 +1097,21 @@ ${html}`, {
         signal: this.#controller.signal
       });
       this.#instructionPanel = new WritingInstructionPanel(this.#host.shell, this.#labels);
+      this.#activationPanel = new WritingActivationPanel(this.#host.shell, this.#labels, {
+        onEnable: () => this.#startActivation(),
+        onCancel: () => this.#cancelActivation()
+      });
       this.#menuPanel = menuPanel;
       this.#menu = menu;
       this.#preview = preview;
       this.#previewPanel = previewPanel;
     }
     #openMenu() {
-      if (!this.visible || this.#busy || !this.#host.editable())
+      if (this.#availability !== "available" || !this.visible || this.#busy || !this.#host.editable())
         return;
       this.#host.closeTransientUI();
       this.#closeInstruction();
+      this.#closeActivation();
       this.#closePreview();
       this.#ensureUi();
       const menu = this.#menu;
@@ -990,6 +1125,72 @@ ${html}`, {
     }
     #closeMenu() {
       this.#menuPanel?.close("programmatic", false);
+    }
+    #openActivation() {
+      if (this.#availability === "available" || !this.visible || this.#busy || !this.#host.editable()) {
+        return;
+      }
+      this.#host.closeTransientUI();
+      this.#closeInstruction();
+      this.#closeMenu();
+      this.#closePreview();
+      this.#ensureUi();
+      const anchor = this.#anchor();
+      if (!this.#activationPanel || !anchor)
+        return;
+      const start = this.#availability === "downloading" && !this.#activating;
+      this.#activationPanel.open(anchor, this.#activating || start, this.#activationProgress);
+      if (start)
+        this.#startActivation();
+    }
+    #closeActivation() {
+      this.#activationPanel?.close();
+    }
+    #syncActivationPanel() {
+      this.#activationPanel?.setState(this.#activating, this.#activationProgress);
+    }
+    #startActivation() {
+      if (!this.#model || this.#activating || this.#disposed)
+        return;
+      const model = this.#model;
+      const controller = new AbortController;
+      this.#activationAbort = controller;
+      this.#activating = true;
+      this.#activationProgress = null;
+      this.#syncActivationPanel();
+      model.activate((percent) => {
+        if (this.#disposed || controller.signal.aborted)
+          return;
+        this.#activationProgress = percent;
+        this.#syncActivationPanel();
+      }, controller.signal).then(() => {
+        if (this.#disposed || controller.signal.aborted)
+          return;
+        const reopen = Boolean(this.#activationPanel?.panel.isOpen);
+        this.#activating = false;
+        this.#activationAbort = null;
+        this.#activationProgress = null;
+        this.#availability = "available";
+        if (reopen)
+          this.#closeActivation();
+        this.#host.rebuildToolbar();
+        if (reopen && this.visible && this.#host.editable())
+          this.#openMenu();
+      }, (error) => {
+        if (this.#disposed)
+          return;
+        this.#activating = false;
+        this.#activationAbort = null;
+        this.#activationProgress = null;
+        if (this.#availability !== "unavailable")
+          this.#availability = "downloadable";
+        this.#syncActivationPanel();
+        if (!controller.signal.aborted)
+          this.#host.reportError("activate", error);
+      });
+    }
+    #cancelActivation() {
+      this.#activationAbort?.abort();
     }
     #onMenuKeydown(event) {
       const menu = this.#menu;
@@ -1051,8 +1252,9 @@ ${html}`, {
       return this.#instructionPanel.request(anchor);
     }
     async #run(action) {
-      if (!this.#model || !this.visible || !this.#host.editable() || this.#busy)
+      if (!this.#model || this.#availability !== "available" || !this.visible || !this.#host.editable() || this.#busy) {
         return;
+      }
       let customInstruction;
       if (action === "custom") {
         customInstruction = await this.#requestInstruction();
@@ -1176,7 +1378,11 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS;
       previewLabel: "Writing assistant suggestion",
       previewApply: "Apply correction",
       previewDismiss: "Dismiss",
-      previewMeta: "{action} · on your device"
+      previewMeta: "{action}",
+      activationTitle: "Writing assistant",
+      activationDescription: "Your browser supports local AI. A one-time model download is required to enable writing assistance.",
+      activationEnable: "Enable AI",
+      activationProgress: "Downloading the language model… {percent}%"
     });
   });
 
@@ -6654,7 +6860,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         if (config.toggle)
           button.setAttribute("aria-pressed", "false");
         if (command === "ai") {
-          button.setAttribute("aria-haspopup", "menu");
+          button.setAttribute("aria-haspopup", this.#assistant?.popupType ?? "menu");
           button.setAttribute("aria-expanded", "false");
         }
         group.append(button);

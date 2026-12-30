@@ -13,5 +13,10 @@ export default {
   previewLabel: "Suggestion de l’assistant rédactionnel",
   previewApply: "Appliquer la correction",
   previewDismiss: "Ignorer",
-  previewMeta: "{action} · sur cet appareil",
+  previewMeta: "{action}",
+  activationTitle: "Assistant rédactionnel",
+  activationDescription:
+    "Votre navigateur prend en charge l’IA locale. Un téléchargement unique du modèle est nécessaire pour activer l’assistance rédactionnelle.",
+  activationEnable: "Activer l’IA",
+  activationProgress: "Téléchargement du modèle linguistique… {percent}%",
 };

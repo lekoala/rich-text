@@ -13,5 +13,10 @@ export default {
   previewLabel: "Yazma asistanı önerisi",
   previewApply: "Düzeltmeyi uygula",
   previewDismiss: "Yoksay",
-  previewMeta: "{action} · bu cihazda",
+  previewMeta: "{action}",
+  activationTitle: "Yazma asistanı",
+  activationDescription:
+    "Tarayıcınız yerel yapay zekayı destekliyor. Yazma yardımını etkinleştirmek için modelin bir kez indirilmesi gerekiyor.",
+  activationEnable: "Yapay zekayı etkinleştir",
+  activationProgress: "Dil modeli indiriliyor… {percent}%",
 };

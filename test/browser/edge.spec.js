@@ -1374,6 +1374,146 @@ test.describe("writing assistant", () => {
     expect(prompt).toContain("<p>Draft</p>");
   });
 
+  test("activates a downloadable model independently from editor input", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      let activation = false;
+      window.createCalls = 0;
+      window.activationAborted = false;
+      window.LanguageModel = {
+        availability: async () => "downloadable",
+        create: (options) => {
+          window.createCalls += 1;
+          if (!activation) {
+            activation = true;
+            options.signal?.addEventListener("abort", () => {
+              window.activationAborted = true;
+            });
+            options.monitor?.({
+              addEventListener: (type, listener) => {
+                if (type === "downloadprogress") window.downloadProgress = listener;
+              },
+            });
+            return new Promise((resolve) => {
+              window.finishActivation = () =>
+                resolve({
+                  prompt: async () => "<p>Unused</p>",
+                  destroy() {
+                    window.activationSessionDestroyed = true;
+                  },
+                });
+            });
+          }
+          return Promise.resolve({ prompt: async () => "<p>Corrected</p>", destroy() {} });
+        },
+      };
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+    });
+
+    const assistant = page.getByRole("button", { name: "Writing assistant" });
+    await expect(assistant).toHaveAttribute("aria-haspopup", "dialog");
+    await assistant.click();
+    const panel = page.locator(".rt-activation-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText(
+      "Your browser supports local AI. A one-time model download is required to enable writing assistance.",
+    );
+    await expect(page.getByRole("button", { name: "Enable AI" })).toBeFocused();
+    await page.getByRole("button", { name: "Enable AI" }).click();
+    await expect(panel.locator("progress")).toBeVisible();
+    expect(await page.evaluate(() => window.createCalls)).toBe(1);
+
+    await page.evaluate(() => window.downloadProgress({ loaded: 0.4 }));
+    await expect(panel.locator(".rt-activation-status")).toHaveText("Downloading the language model… 40%");
+    await page.evaluate(() => caretIn("Draft", 5));
+    await page.keyboard.type("!");
+    await expect(page.locator("#note")).toHaveValue("<p>Draft!</p>");
+    await expect(panel).toBeVisible();
+    expect(await page.evaluate(() => window.activationAborted)).toBe(false);
+
+    await page.evaluate(() => window.finishActivation());
+    await expect(panel).toBeHidden();
+    await expect(page.locator(".rt-assistant-menu")).toBeVisible();
+    await expect(assistant).toHaveAttribute("aria-haspopup", "menu");
+    expect(await page.evaluate(() => window.activationSessionDestroyed)).toBe(true);
+
+    await page.getByRole("menuitem", { name: "Proofread" }).click();
+    await expect(page.locator(".rt-assistant-preview")).toBeVisible();
+    await expect(page.locator(".rt-assistant-content")).toHaveText("Corrected");
+    expect(await page.evaluate(() => window.createCalls)).toBe(2);
+  });
+
+  test("follows and explicitly cancels a downloading model", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.createCalls = 0;
+      window.activationAborted = false;
+      window.LanguageModel = {
+        availability: async () => "downloading",
+        create: (options) => {
+          window.createCalls += 1;
+          options.monitor?.({
+            addEventListener: (type, listener) => {
+              if (type === "downloadprogress") window.downloadProgress = listener;
+            },
+          });
+          return new Promise((_, reject) => {
+            options.signal?.addEventListener("abort", () => {
+              window.activationAborted = true;
+              reject(new DOMException("The operation was aborted.", "AbortError"));
+            });
+          });
+        },
+      };
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+    });
+
+    const assistant = page.getByRole("button", { name: "Writing assistant" });
+    await assistant.click();
+    const panel = page.locator(".rt-activation-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel.locator("progress")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Enable AI" })).toBeHidden();
+    expect(await page.evaluate(() => window.createCalls)).toBe(1);
+
+    await page.evaluate(() => window.downloadProgress({ loaded: 0.65 }));
+    await expect(panel.locator(".rt-activation-status")).toHaveText("Downloading the language model… 65%");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(panel).toBeHidden();
+    await expect.poll(() => page.evaluate(() => window.activationAborted)).toBe(true);
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.events.filter((type) => type === "richtext:assistanterror").length),
+      )
+      .toBe(0);
+    await expect(assistant).toBeVisible();
+    await expect(assistant).toHaveAttribute("aria-haspopup", "dialog");
+  });
+
+  test("reports an activation failure and restores the enable action", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "downloadable",
+        create: async () => {
+          throw new Error("Download failed");
+        },
+      };
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+    });
+
+    await page.getByRole("button", { name: "Writing assistant" }).click();
+    await page.getByRole("button", { name: "Enable AI" }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.events.filter((type) => type === "richtext:assistanterror").length),
+      )
+      .toBe(1);
+    await expect(page.locator(".rt-activation-panel")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Enable AI" })).toBeVisible();
+    await expect(page.locator(".rt-assistant-menu")).toBeHidden();
+  });
+
   test("shows a loading state while generating", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {
@@ -1542,9 +1682,7 @@ test.describe("writing assistant", () => {
     const preview = page.locator(".rt-assistant-preview");
     await expect(preview).toBeVisible();
     await expect(preview).toHaveAttribute("aria-label", "Suggestion de l’assistant rédactionnel");
-    await expect(preview.locator(".rt-assistant-meta")).toHaveText(
-      "Instruction personnalisée · sur cet appareil",
-    );
+    await expect(preview.locator(".rt-assistant-meta")).toHaveText("Instruction personnalisée");
     await expect(page.getByRole("button", { name: "Appliquer la correction", exact: true })).toBeFocused();
     await page.getByRole("button", { name: "Ignorer", exact: true }).click();
     await expect(preview).toBeHidden();

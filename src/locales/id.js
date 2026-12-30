@@ -13,5 +13,10 @@ export default {
   previewLabel: "Saran asisten penulisan",
   previewApply: "Terapkan koreksi",
   previewDismiss: "Abaikan",
-  previewMeta: "{action} · di perangkat ini",
+  previewMeta: "{action}",
+  activationTitle: "Asisten penulisan",
+  activationDescription:
+    "Peramban Anda mendukung AI lokal. Model perlu diunduh satu kali untuk mengaktifkan bantuan penulisan.",
+  activationEnable: "Aktifkan AI",
+  activationProgress: "Mengunduh model bahasa… {percent}%",
 };

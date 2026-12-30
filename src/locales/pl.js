@@ -13,5 +13,10 @@ export default {
   previewLabel: "Propozycja asystenta pisania",
   previewApply: "Zastosuj poprawkę",
   previewDismiss: "Odrzuć",
-  previewMeta: "{action} · na tym urządzeniu",
+  previewMeta: "{action}",
+  activationTitle: "Asystent pisania",
+  activationDescription:
+    "Twoja przeglądarka obsługuje lokalną sztuczną inteligencję. Aby włączyć pomoc w pisaniu, wymagane jest jednorazowe pobranie modelu.",
+  activationEnable: "Włącz AI",
+  activationProgress: "Pobieranie modelu językowego… {percent}%",
 };
