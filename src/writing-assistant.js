@@ -96,6 +96,21 @@ export function extractAssistantHtml(output) {
   if (!value.startsWith("<") || !value.endsWith(">")) {
     throw new Error("The writing assistant did not return an HTML fragment.");
   }
+  const doc = globalThis.document;
+  if (doc) {
+    const template = doc.createElement("template");
+    template.innerHTML = value;
+    if (!template.content.firstElementChild)
+      throw new Error("The writing assistant did not return an HTML fragment.");
+    for (const node of template.content.childNodes) {
+      if (
+        node.nodeType === Node.COMMENT_NODE ||
+        (node.nodeType === Node.TEXT_NODE && node.textContent?.trim())
+      ) {
+        throw new Error("The writing assistant returned text outside the HTML fragment.");
+      }
+    }
+  }
   return value;
 }
 
@@ -103,13 +118,14 @@ export class NativeWritingAssistant {
   /** @param {string} language */
   constructor(language) {
     this.language = language;
-    /** @type {Promise<any> | null} */
-    this._sessionPromise = null;
+    /** @type {Set<Promise<any>>} */
+    this._sessionPromises = new Set();
+    /** @type {Set<any>} */
+    this._sessions = new Set();
   }
 
   /** @returns {Promise<any>} */
-  _session() {
-    if (this._sessionPromise) return this._sessionPromise;
+  async _session() {
     const model = languageModel();
     if (!model) throw new Error("The native language model is unavailable.");
     const promise = model.create({
@@ -117,11 +133,14 @@ export class NativeWritingAssistant {
       expectedOutputs: [{ type: "text", languages: [this.language] }],
       initialPrompts: [{ role: "system", content: SYSTEM_PROMPT }],
     });
-    this._sessionPromise = promise;
-    promise.catch(() => {
-      if (this._sessionPromise === promise) this._sessionPromise = null;
-    });
-    return promise;
+    this._sessionPromises.add(promise);
+    try {
+      const session = await promise;
+      this._sessions.add(session);
+      return session;
+    } finally {
+      this._sessionPromises.delete(promise);
+    }
   }
 
   /**
@@ -138,12 +157,23 @@ export class NativeWritingAssistant {
         : INSTRUCTIONS[/** @type {keyof typeof INSTRUCTIONS} */ (action)];
     if (!instruction) throw new Error("The writing assistant instruction is empty.");
     const session = await this._session();
-    const output = await session.prompt(`Instruction: ${instruction}\n\nHTML fragment:\n${html}`, { signal });
-    return extractAssistantHtml(output);
+    try {
+      const output = await session.prompt(`Instruction: ${instruction}\n\nHTML fragment:\n${html}`, {
+        signal,
+      });
+      return extractAssistantHtml(output);
+    } finally {
+      this._sessions.delete(session);
+      session.destroy?.();
+    }
   }
 
   destroy() {
-    this._sessionPromise?.then((session) => session.destroy?.()).catch(() => {});
-    this._sessionPromise = null;
+    for (const promise of this._sessionPromises) {
+      promise.then((session) => session.destroy?.()).catch(() => {});
+    }
+    for (const session of this._sessions) session.destroy?.();
+    this._sessionPromises.clear();
+    this._sessions.clear();
   }
 }

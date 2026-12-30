@@ -268,7 +268,8 @@ editor HTML, and is applied as a single undoable edit. Edits made while a reques
 answer. Invalid model output is rejected and reported with `richtext:assistanterror`.
 
 External-assistant detection is best effort. Grammit is currently recognized through its stable Chrome extension
-asset URL only to avoid showing competing assistants in `"auto"` mode; its private DOM is never driven.
+asset URL only to avoid showing competing assistants in `"auto"` mode; its private DOM is never driven. Detection is
+document-level and currently one-way for an editor instance: once Grammit is seen, the native assistant stays hidden.
 
 ## Theming
 

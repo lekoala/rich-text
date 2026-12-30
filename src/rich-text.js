@@ -627,6 +627,9 @@ export class RichText {
 
   _buildToolbar() {
     const doc = this.source.ownerDocument;
+    const active = doc.activeElement;
+    const activeCommand =
+      active instanceof HTMLButtonElement && this.toolbar.contains(active) ? active.dataset.command : null;
     this.toolbar.replaceChildren();
     const sections = toolbarSections(this.options.toolbar);
     for (const commands of sections.start) {
@@ -645,6 +648,19 @@ export class RichText {
     this.toolbar.hidden = !this.toolbar.children.length;
     if (this.squire) this._updateToolbarState();
     else this._syncToolbarTabStops();
+    if (!activeCommand) return;
+    const replacement = [...this.toolbar.querySelectorAll("button[data-command]")].find(
+      (button) =>
+        button instanceof HTMLButtonElement && button.dataset.command === activeCommand && !button.disabled,
+    );
+    const fallback =
+      replacement instanceof HTMLButtonElement ? replacement : (this._enabledToolbarButtons()[0] ?? null);
+    if (fallback) {
+      fallback.focus();
+      this._syncToolbarTabStops(fallback);
+    } else {
+      this.squire?.focus();
+    }
   }
 
   /**
@@ -873,6 +889,7 @@ export class RichText {
     const action = target.closest("[data-assistant-action]");
     if (action instanceof HTMLElement && this.assistantMenu?.contains(action)) {
       this._closeAssistantMenu();
+      this.squire.focus();
       this._runAssistantAction(action.dataset.assistantAction ?? "");
       return;
     }
@@ -914,13 +931,16 @@ export class RichText {
       if (this._disposed || controller.signal.aborted || request !== this._assistantRequest) return;
       if (this.source.value !== html) return;
       const doc = this.source.ownerDocument;
-      if (!this._assistantModule?.hasAssistantContent(corrected, doc)) {
+      const container = doc.createElement("div");
+      container.append(sanitizeToDOMFragment(corrected, this.squire));
+      const sanitized = container.innerHTML;
+      if (!this._assistantModule?.hasAssistantContent(sanitized, doc)) {
         throw new Error("The writing assistant returned an empty correction.");
       }
-      if (!this._assistantModule.mentionsPreserved(html, corrected, doc)) {
+      if (!this._assistantModule.mentionsPreserved(html, sanitized, doc)) {
         throw new Error("The writing assistant changed a structured mention.");
       }
-      this._assistantPending = { action, html: corrected, sourceHtml: html };
+      this._assistantPending = { action, html: sanitized, sourceHtml: html };
       this._showAssistantPreview();
     } catch (error) {
       if (!controller.signal.aborted && !this._disposed) {
@@ -962,7 +982,7 @@ export class RichText {
       reposition(button, preview, { placement: "bottom-end", distance: 4 }),
     );
     const apply = preview.querySelector("[data-assistant-apply]");
-    if (apply instanceof HTMLButtonElement) apply.focus();
+    if (apply instanceof HTMLButtonElement && this._focusSession) apply.focus();
   }
 
   _closeAssistantPreview() {

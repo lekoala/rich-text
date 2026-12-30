@@ -1100,6 +1100,7 @@ test.describe("writing assistant", () => {
 
     const preview = page.locator(".rt-assistant-preview");
     await expect(preview).toBeVisible();
+    await expect(page.getByRole("button", { name: "Apply correction" })).toBeFocused();
     await expect(preview.locator(".rt-assistant-content")).toHaveText("Hello corrected world @Ann");
     const prompt = await page.evaluate(() => window.assistantPrompt);
     expect(prompt).toContain('data-rt-mention="person"');
@@ -1146,19 +1147,25 @@ test.describe("writing assistant", () => {
       let invalid = 0;
       const invalidResponses = [
         '<p>corrected <span data-rt-mention="person" data-id="p1" contenteditable="false"></span></p>',
+        '<p>corrected <b data-rt-mention="person" data-id="p1">@Ann</b></p>',
+        "<p>corrected</p> explanation <p>tail</p>",
         "<p><br></p>",
       ];
+      window.assistantCreates = 0;
       window.LanguageModel = {
         availability: async () => "available",
-        create: async () => ({
-          prompt: async () => {
-            if (invalid < invalidResponses.length) return invalidResponses[invalid++];
-            return new Promise((resolve) => {
-              window.resolveAssistant = () => resolve("<p>Assistant answer</p>");
-            });
-          },
-          destroy() {},
-        }),
+        create: async () => {
+          window.assistantCreates += 1;
+          return {
+            prompt: async () => {
+              if (invalid < invalidResponses.length) return invalidResponses[invalid++];
+              return new Promise((resolve) => {
+                window.resolveAssistant = () => resolve("<p>Assistant answer</p>");
+              });
+            },
+            destroy() {},
+          };
+        },
       };
       mount({
         html: '<p>Hello <span data-rt-mention="person" data-id="p1" contenteditable="false">@Ann</span></p>',
@@ -1179,6 +1186,16 @@ test.describe("writing assistant", () => {
         page.evaluate(() => window.events.filter((type) => type === "richtext:assistanterror").length),
       )
       .toBe(2);
+
+    for (const count of [3, 4]) {
+      await assistant.click();
+      await page.getByRole("menuitem", { name: "Proofread" }).click();
+      await expect
+        .poll(() =>
+          page.evaluate(() => window.events.filter((type) => type === "richtext:assistanterror").length),
+        )
+        .toBe(count);
+    }
     await expect(page.locator(".rt-assistant-preview")).toBeHidden();
 
     await assistant.click();
@@ -1191,6 +1208,35 @@ test.describe("writing assistant", () => {
     await page.waitForFunction(() => !rt._assistantBusy);
     await expect(page.locator(".rt-assistant-preview")).toBeHidden();
     await expect(page.locator("#note")).toHaveValue("<p>Changed meanwhile</p>");
+    expect(await page.evaluate(() => window.assistantCreates)).toBe(5);
+  });
+
+  test("does not steal focus from outside the editor when the preview arrives", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.LanguageModel = {
+        availability: async () => "available",
+        create: async () => ({
+          prompt: async () =>
+            new Promise((resolve) => {
+              window.resolveAssistant = () => resolve("<p>Corrected text</p>");
+            }),
+          destroy() {},
+        }),
+      };
+      mount({ html: "<p>Draft text</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<button id="outside-focus" type="button">Outside</button>',
+      );
+    });
+
+    await page.getByRole("button", { name: "Writing assistant" }).click();
+    await page.getByRole("menuitem", { name: "Proofread" }).click();
+    await page.locator("#outside-focus").focus();
+    await page.evaluate(() => window.resolveAssistant());
+    await expect(page.locator(".rt-assistant-preview")).toBeVisible();
+    await expect(page.locator("#outside-focus")).toBeFocused();
   });
 
   test("stays hidden by default, when unavailable, or when Grammit is detected in auto mode", async ({
@@ -1228,11 +1274,13 @@ test.describe("writing assistant", () => {
       mount({ options: { toolbar: "bold || undo redo | ai", writingAssistant: "native" } }),
     );
     await expect(page.locator('[data-command="ai"]')).toHaveCount(1);
+    await page.locator('[data-command="bold"]').focus();
     await page.evaluate(() => {
       rt._canUndo = false;
       rt._canRedo = false;
       rt._buildToolbar();
     });
+    await expect(page.locator('[data-command="bold"]')).toBeFocused();
     await expect(page.locator('[data-command="undo"]')).toBeDisabled();
     await expect(page.locator('[data-command="redo"]')).toBeDisabled();
 
