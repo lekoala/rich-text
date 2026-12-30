@@ -339,16 +339,24 @@ shows a Transformers.js integration whose third-party code and model are loaded 
 
 Any browser, extension or host application that exposes the standard `window.LanguageModel` surface can drive the
 assistant without provider-specific code in rich-text. These implementations stay external user/application choices:
-rich-text neither installs nor configures them. They also differ from writing-assistant extensions such as Grammit:
-they provide an AI engine to pages rather than a competing editing UI.
+rich-text neither installs nor configures them. They are experimental integrations to evaluate, not recommendations
+for production rollout or prerequisites. They also differ from writing-assistant extensions such as Grammit: they
+provide an AI engine to pages rather than a competing editing UI.
 
 - [Cross-Origin Storage](https://github.com/web-ai-community/cross-origin-storage-extension) shares large files
   across origins by cryptographic hash. It is available for [Chrome and Chromium-based browsers](https://chromewebstore.google.com/detail/cross-origin-storage/denpnpcgjgikjpoglpjefakmdcbmlgih),
   [Firefox on desktop and Android](https://addons.mozilla.org/en-US/firefox/addon/cross-origin-storage/) and
   [Safari on macOS, iOS and iPadOS](https://apps.apple.com/be/app/cross-origin-storage/id6788319695). Transformers.js
   can use it through `env.experimental_useCrossOriginStorage = true`; the Transformers.js backend in
-  `prompt-api-polyfill@1.25.1` enables that flag itself. This shares downloaded model/runtime files, not a loaded
-  model instance, memory or user preferences. The underlying browser API is still experimental.
+  `prompt-api-polyfill@1.25.1` enables that flag itself. Cross-site reuse is deliberately constrained: with the
+  extension's default privacy mitigations, files are same-site by default; explicit `origins` lists are capped at
+  six entries and constrained by a response header; and a file shared globally is visible to other sites only when its
+  exact hash is on the
+  [Public Hash List](https://github.com/WICG/cross-origin-storage/tree/main/public-hash-list/implementation). Its
+  model section is drawn from widely downloaded web-runnable Hugging Face models and models published as supported by
+  browser runtimes, so reuse is not guaranteed for an arbitrary model or revision. Even when shared, this concerns
+  downloaded model/runtime files, not a loaded model instance, memory or user preferences. The underlying browser API
+  is still experimental.
 - [Built-in AI](https://github.com/GoogleChromeLabs/web-ai-demos/tree/main/built-in-ai-extension) is a
   [Chrome extension](https://chromewebstore.google.com/detail/built-in-ai/aekdeffgkjegkdbdnkllpaeakcapfjdb) that
   injects `LanguageModel` and related APIs into pages. Its options let the user run Transformers.js locally or choose
