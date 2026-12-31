@@ -1,4 +1,4 @@
-/*** @lekoala/rich-text v0.4.0 - https://github.com/lekoala/rich-text ***/
+/*** @lekoala/rich-text v0.5.0 - https://github.com/lekoala/rich-text ***/
 (() => {
   var __esm = (fn, res, err) => () => {
     if (fn)

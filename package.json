@@ -1,6 +1,6 @@
 {
   "name": "@lekoala/rich-text",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Opinionated, progressive rich-text editor built on Squire",
   "type": "module",
   "sideEffects": [
