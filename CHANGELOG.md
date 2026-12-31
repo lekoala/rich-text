@@ -4,7 +4,8 @@
 
 - Add a narrow `renderLinkPicker` seam: applications can render a provider-agnostic source picker inside the
   built-in link panel, with the current href/text and an abortable opening context, while rich-text keeps ownership
-  of validation, text/target fields, lifecycle and undo.
+  of validation, text/target fields, lifecycle and undo. Picker-supplied text is a non-destructive default: it never
+  replaces text already selected or typed by the user.
 - Add an internal-link recipe demonstrating `@lekoala/combobox` inside that panel. The dependency is dev-only;
   arbitrary URL entry remains available and remote searches stay abortable/transient.
 - Add a document-upload link recipe demonstrating Dropzone inside the same panel without any core upload API.

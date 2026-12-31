@@ -3806,6 +3806,7 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
       this._nextRequestId = 0;
       this._requestId = 0;
       this._initialText = "";
+      this._pickerText = null;
       this._renderPicker = renderPicker;
       this._reportError = reportError;
       this._pickerController = null;
@@ -3833,6 +3834,7 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
       this.input.value = href;
       this.textInput.value = text;
       this._initialText = this.textInput.value;
+      this._pickerText = null;
       this.targetInput.checked = target === "_blank";
       this.removeButton.hidden = !canRemove;
       const requestId = ++this._nextRequestId;
@@ -3886,7 +3888,10 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
         return;
       if (typeof selection.text !== "string")
         throw new TypeError("A link picker selection text must be a string.");
+      if (this.textInput.value !== "" && this.textInput.value !== this._pickerText)
+        return;
       this.textInput.value = selection.text;
+      this._pickerText = selection.text;
     }
     _closePicker() {
       const controller = this._pickerController;

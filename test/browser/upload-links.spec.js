@@ -38,16 +38,16 @@ test("an uploaded document fills the standard panel and its URL remains availabl
   const errors = await openRecipe(page);
   await openLinkPanel(page);
 
-  await uploadFile(page);
-  await expect(urlInput(page)).toHaveValue(/^\/demo-upload\/[0-9a-f-]{36}\/report\.pdf$/);
-  await expect(textInput(page)).toHaveValue("report.pdf");
+  await uploadFile(page, "résumé.pdf");
+  await expect(urlInput(page)).toHaveValue(/^\/demo-upload\/[0-9a-f-]{36}\/r%C3%A9sum%C3%A9\.pdf$/);
+  await expect(textInput(page)).toHaveValue("résumé.pdf");
 
   await page.locator(".rt-link-panel").getByRole("button", { name: "Apply" }).click();
   const link = page.locator('.rt-editor a[href*="/demo-upload/"]');
-  await expect(link).toHaveText("report.pdf");
+  await expect(link).toHaveText("résumé.pdf");
   expect(
     await link.evaluate((anchor) => anchor.textContent && fetch(anchor.href).then((r) => r.text())),
-  ).toBe("demo report.pdf");
+  ).toBe("demo résumé.pdf");
   await expect(page.locator(".upload-dropzone")).toHaveCount(0);
   await expect(page.locator(".dz-hidden-input")).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -79,15 +79,34 @@ test("cancelling the panel aborts the upload without a late selection", async ({
   const errors = await openRecipe(page, "?uploadDelay=500");
   await openLinkPanel(page);
 
+  const uploadStarted = page.waitForRequest(
+    (request) => request.url().includes("/demo-upload") && request.method() === "POST",
+  );
+  const uploadFailed = page.waitForEvent(
+    "requestfailed",
+    (request) => request.url().includes("/demo-upload") && request.method() === "POST",
+  );
   await uploadFile(page);
+  await uploadStarted;
   await expect(page.locator(".dz-preview")).toBeVisible();
   await page.locator(".rt-link-panel").getByRole("button", { name: "Cancel" }).click();
+  await uploadFailed;
 
   await expect(page.locator(".rt-link-panel")).toBeHidden();
   await expect(page.locator(".upload-dropzone")).toHaveCount(0);
   await expect(page.locator(".dz-hidden-input")).toHaveCount(0);
-  await page.waitForTimeout(650);
   await expect(page.locator("#note")).toHaveValue("<p>Hello, here are the requested documents.</p>");
+  expect(errors).toEqual([]);
+});
+
+test("text typed while an upload runs is not replaced by the filename", async ({ page }) => {
+  const errors = await openRecipe(page, "?uploadDelay=250");
+  await openLinkPanel(page);
+
+  await uploadFile(page);
+  await textInput(page).fill("Custom document label");
+  await expect(urlInput(page)).toHaveValue(/^\/demo-upload\//);
+  await expect(textInput(page)).toHaveValue("Custom document label");
   expect(errors).toEqual([]);
 });
 

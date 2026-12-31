@@ -52,7 +52,7 @@ export type LinkPickerSelection = {
      */
     href: string;
     /**
-     * Optional display text written to the panel.
+     * Optional default display text. It does not replace text selected or typed by the user.
      */
     text?: string;
 };

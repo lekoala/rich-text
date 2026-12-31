@@ -40,7 +40,7 @@ function parseMultipartFile(body, contentType) {
   if (start < 0) return null;
   const headerEnd = latin.indexOf("\r\n\r\n", start);
   if (headerEnd < 0) return null;
-  const headers = latin.slice(start, headerEnd);
+  const headers = Buffer.from(latin.slice(start, headerEnd), "latin1").toString("utf8");
   const filename = /filename="([^"]*)"/i.exec(headers)?.[1];
   const type = /content-type:\s*([^\r\n]+)/i.exec(headers)?.[1]?.trim() || "application/octet-stream";
   const contentStart = headerEnd + 4;
@@ -60,7 +60,13 @@ createServer(async (request, response) => {
     return response.writeHead(302, { Location: "/demo/index.html" }).end();
   }
   if (url.pathname === "/demo-upload" && request.method === "POST") {
-    const body = await readBody(request);
+    let body;
+    try {
+      body = await readBody(request);
+    } catch {
+      // The client aborted the upload, so there is no response to send.
+      return;
+    }
     const file = parseMultipartFile(body, request.headers["content-type"] ?? "");
     if (!file)
       return response

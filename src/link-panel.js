@@ -115,6 +115,8 @@ export class LinkPanel {
     this._nextRequestId = 0;
     this._requestId = 0;
     this._initialText = "";
+    /** @type {string | null} */
+    this._pickerText = null;
     this._renderPicker = renderPicker;
     this._reportError = reportError;
     /** @type {AbortController | null} */
@@ -155,6 +157,7 @@ export class LinkPanel {
     // Text inputs normalize away line breaks; compare against the value actually displayed so an untouched
     // multiline selection is not mistaken for replacement text.
     this._initialText = this.textInput.value;
+    this._pickerText = null;
     this.targetInput.checked = target === "_blank";
     this.removeButton.hidden = !canRemove;
     const requestId = ++this._nextRequestId;
@@ -214,7 +217,11 @@ export class LinkPanel {
     if (selection.text == null) return;
     if (typeof selection.text !== "string")
       throw new TypeError("A link picker selection text must be a string.");
+    // Picker text is a default, not a replacement for user input. A later picker selection may still update
+    // its own previous default until the user edits the field.
+    if (this.textInput.value !== "" && this.textInput.value !== this._pickerText) return;
     this.textInput.value = selection.text;
+    this._pickerText = selection.text;
   }
 
   _closePicker() {

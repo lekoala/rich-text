@@ -136,7 +136,7 @@
   <script type="module">
     import { defineRichText } from "../src/index.js";
 
-    function documentPicker({ container, text, select, signal }) {
+    function documentPicker({ container, select, signal }) {
       const field = document.createElement("div");
       field.className = "rt-panel-field";
       const caption = document.createElement("span");
@@ -167,8 +167,8 @@
       dropzone.on("success", (file, response) => {
         if (signal.aborted || typeof response?.url !== "string") return;
         const filename = typeof response.filename === "string" && response.filename ? response.filename : file.name;
-        // An existing selection keeps its own label; the filename is only a useful default for new links.
-        select(text.trim() ? { href: response.url } : { href: response.url, text: filename });
+        // The panel treats picker text as a default: existing or user-entered text is preserved.
+        select({ href: response.url, text: filename });
       });
 
       return {
