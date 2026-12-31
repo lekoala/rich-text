@@ -382,6 +382,30 @@ test.describe("paste", () => {
     );
   });
 
+  test("pasting a URL over a mention-intersecting selection is rejected explicitly", async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName === "firefox", "Firefox ignores clipboardData on synthetic paste events");
+    await open(page);
+    await page.evaluate(() => {
+      mount({ html: `<p>a${MENTION}bc</p>` });
+      const label = rt.surface.querySelector("[data-rt-mention]").firstChild;
+      const after = [...rt.surface.querySelector("p").childNodes].find((node) => node.data === "bc");
+      const range = document.createRange();
+      range.setStart(label, 2);
+      range.setEnd(after, 1);
+      rt.squire.focus();
+      rt.squire.setSelection(range);
+    });
+    await paste(page, { "text/plain": "https://mention.test/page" });
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>a<span data-rt-mention="person" data-id="p1" contenteditable="false">@Ann</span>bc</p>',
+    );
+    await expect(page.locator('.rt-editor a[href="https://mention.test/page"]')).toHaveCount(0);
+    expect(await page.evaluate(() => window.events)).toContain("richtext:linkerror");
+  });
+
   test("pasting a URL over an existing rich link edits it in place", async ({ page, browserName }) => {
     test.skip(browserName === "firefox", "Firefox ignores clipboardData on synthetic paste events");
     await open(page);

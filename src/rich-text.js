@@ -1315,7 +1315,17 @@ export class RichText {
         : `http://${match[1]}`
       : `mailto:${match[0]}`;
     if (!isSafeHref(href)) return;
-    if (!editedLinkForRange(range) && selectionIncludesMention(range)) return;
+    if (!editedLinkForRange(range) && selectionIncludesMention(range)) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.source.dispatchEvent(
+        new CustomEvent("richtext:linkerror", {
+          bubbles: true,
+          detail: { reason: "mention", href },
+        }),
+      );
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     applyLinkEdit(this.squire, { href }, range, this.surface, editedLinkForRange(range));
