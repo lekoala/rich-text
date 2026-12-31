@@ -3742,7 +3742,7 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
       this._settle(null);
       this.input.value = href;
       this.textInput.value = text;
-      this._initialText = text;
+      this._initialText = this.textInput.value;
       this.targetInput.checked = target === "_blank";
       this.removeButton.hidden = !canRemove;
       const answer = new Promise((resolve) => {
@@ -7124,14 +7124,16 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     }
     async _toggleLink() {
       const editor = this.squire;
+      this._selectWholeMentions();
       const range = editor.getSelection().cloneRange();
       const { startContainer, endContainer } = range;
       const node = startContainer instanceof Element ? startContainer : startContainer.parentElement;
       const link = node?.closest("a") ?? null;
-      const href = link?.getAttribute("href") ?? "";
-      const target = normalizeLinkTarget(link?.getAttribute("target"));
       const editsLink = Boolean(link && (range.collapsed || link.contains(range.startContainer) && link.contains(range.endContainer)));
-      const text = editsLink && link ? link.textContent ?? "" : editor.getSelectedText();
+      const editedLink = editsLink ? link : null;
+      const href = editedLink?.getAttribute("href") ?? "";
+      const target = normalizeLinkTarget(editedLink?.getAttribute("target"));
+      const text = editedLink ? editedLink.textContent ?? "" : editor.getSelectedText();
       this._linkRequestController?.abort();
       const controller = new AbortController;
       this._linkRequestController = controller;
@@ -7143,7 +7145,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           href,
           text,
           target: target || "_self",
-          canRemove: Boolean(link),
+          canRemove: Boolean(editedLink),
           signal: controller.signal,
           richText: this
         });
@@ -7214,50 +7216,35 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           applied.textContent = result.text ?? result.href;
           range.insertNode(applied);
         } else {
-          const blocks = selectedLeafBlocks(range, this.surface);
-          if (blocks.length > 1) {
-            let insertionRange = null;
-            for (const block of blocks) {
-              const selectedRange = blockSelectionRange(block, range, doc);
-              const fragment = selectedRange.extractContents();
-              if (result.text != null) {
-                insertionRange ??= selectedRange.cloneRange();
-                continue;
-              }
-              unwrapFragmentLinks(fragment);
-              const links = wrapFragmentInLinks(fragment, result, doc);
-              selectedRange.insertNode(fragment);
-              if (links.length)
-                applied = links.at(-1) ?? applied;
-            }
+          const segments = inlineSelectionSegments(range, this.surface);
+          let insertionRange = null;
+          let lastRange = null;
+          const touchedBlocks = new Set;
+          for (const segment of segments) {
+            if (segment.block)
+              touchedBlocks.add(segment.block);
+            const selectedRange = segment.range;
+            const fragment = selectedRange.extractContents();
+            lastRange = selectedRange;
             if (result.text != null) {
-              applied.textContent = result.text;
-              (insertionRange ?? range).insertNode(applied);
+              insertionRange ??= selectedRange.cloneRange();
+              continue;
             }
-            for (const block of blocks)
-              removeEmptyEditableBlocks(block, this.surface);
-          } else {
-            const startBlock = closestEditableBlock(range.startContainer, this.surface);
-            const endBlock = closestEditableBlock(range.endContainer, this.surface);
-            const fragment = range.extractContents();
             unwrapFragmentLinks(fragment);
-            if (result.text != null) {
-              applied.textContent = result.text;
-              range.insertNode(applied);
-            } else {
-              const links = wrapFragmentInLinks(fragment, result, doc);
-              range.insertNode(fragment);
+            const links = wrapFragmentInLinks(fragment, result, doc);
+            selectedRange.insertNode(fragment);
+            if (links.length)
               applied = links.at(-1) ?? applied;
-              if (!links.length) {
-                applied.textContent = result.href;
-                range.insertNode(applied);
-              }
-            }
-            for (const block of new Set([startBlock, endBlock])) {
-              if (block)
-                removeEmptyEditableBlocks(block, this.surface);
-            }
           }
+          if (result.text != null) {
+            applied.textContent = result.text;
+            (insertionRange ?? range).insertNode(applied);
+          } else if (!applied.isConnected) {
+            applied.textContent = result.href;
+            (lastRange ?? range).insertNode(applied);
+          }
+          for (const block of touchedBlocks)
+            removeEmptyEditableBlocks(block, this.surface);
         }
         collapseAfter = true;
       }
@@ -7764,7 +7751,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     if (answer.text != null) {
       if (typeof answer.text !== "string")
         throw new TypeError("A link result text must be a string.");
-      if (answer.text)
+      if (answer.text.trim())
         result.text = answer.text;
     }
     if (answer.target != null) {
@@ -7793,32 +7780,50 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     for (const link of [...fragment.querySelectorAll("a")])
       link.replaceWith(...link.childNodes);
   }
-  var LINK_STRUCTURES = /^(?:P|LI|BLOCKQUOTE|UL|OL)$/;
-  function closestEditableBlock(node, root) {
-    const element = node instanceof Element ? node : node.parentElement;
-    const block = element?.closest("p, li, blockquote") ?? null;
-    return block && root.contains(block) ? block : null;
+  var LINK_STRUCTURES = /^(?:P|LI|BLOCKQUOTE|UL|OL|DIV)$/;
+  var LINK_BLOCKS = /^(?:P|LI|BLOCKQUOTE|DIV)$/;
+  function inlineSelectionSegments(selection, root) {
+    const doc = root.ownerDocument;
+    const segments = [];
+    const collect = (container, block) => {
+      let run = [];
+      const flush = () => {
+        if (!run.length)
+          return;
+        const range = doc.createRange();
+        range.setStartBefore(run[0]);
+        range.setEndAfter(run[run.length - 1]);
+        const intersected = intersectInlineRange(selection, range);
+        if (intersected)
+          segments.push({ range: intersected, block });
+        run = [];
+      };
+      for (const child of container.childNodes) {
+        if (child instanceof Element && LINK_STRUCTURES.test(child.nodeName)) {
+          flush();
+          collect(child, LINK_BLOCKS.test(child.nodeName) ? child : block);
+        } else {
+          run.push(child);
+        }
+      }
+      flush();
+    };
+    collect(root, null);
+    return segments;
   }
-  function selectedLeafBlocks(range, root) {
-    const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-    const blocks = [];
-    for (let node = walker.nextNode();node; node = walker.nextNode()) {
-      if (!(node instanceof Element))
-        continue;
-      if (!node.matches("p, li") || node.querySelector("p, li") || !range.intersectsNode(node))
-        continue;
-      blocks.push(node);
+  function intersectInlineRange(selection, segment) {
+    if (selection.comparePoint(segment.startContainer, segment.startOffset) === 1)
+      return null;
+    if (selection.comparePoint(segment.endContainer, segment.endOffset) === -1)
+      return null;
+    const range = segment.cloneRange();
+    if (selection.comparePoint(segment.startContainer, segment.startOffset) === -1) {
+      range.setStart(selection.startContainer, selection.startOffset);
     }
-    return blocks;
-  }
-  function blockSelectionRange(block, range, doc) {
-    const selected = doc.createRange();
-    selected.selectNodeContents(block);
-    if (block.contains(range.startContainer))
-      selected.setStart(range.startContainer, range.startOffset);
-    if (block.contains(range.endContainer))
-      selected.setEnd(range.endContainer, range.endOffset);
-    return selected;
+    if (selection.comparePoint(segment.endContainer, segment.endOffset) === 1) {
+      range.setEnd(selection.endContainer, selection.endOffset);
+    }
+    return range.collapsed ? null : range;
   }
   function removeEmptyEditableBlocks(block, root) {
     let current = block;
