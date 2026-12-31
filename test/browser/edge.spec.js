@@ -953,6 +953,30 @@ test.describe("links", () => {
     );
   });
 
+  test("the default panel treats a selection extending outside a link as new link creation", async ({
+    page,
+  }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({ html: '<p><a href="/old" target="_blank" rel="noopener">old</a> tail</p>' });
+      const paragraph = rt.surface.querySelector("p");
+      const linkText = paragraph.querySelector("a").firstChild;
+      const tail = paragraph.lastChild;
+      const range = document.createRange();
+      range.setStart(linkText, 1);
+      range.setEnd(tail, 2);
+      rt.squire.setSelection(range);
+    });
+    await page.locator('[data-command="link"]').click();
+    const panel = page.locator(".rt-link-panel");
+    await expect(panel.locator("input").first()).toHaveValue("");
+    await expect(panel.getByRole("checkbox")).not.toBeChecked();
+    await panel.locator("input").first().fill("/new");
+    await panel.getByRole("button", { name: "Apply" }).click();
+    const link = page.locator('.rt-editor a[href="/new"]');
+    await expect(link).not.toHaveAttribute("target", /./);
+  });
+
   test("the default panel does not flatten an untouched multiline selection", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {

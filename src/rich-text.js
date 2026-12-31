@@ -915,12 +915,13 @@ export class RichText {
     const { startContainer, endContainer } = range;
     const node = startContainer instanceof Element ? startContainer : startContainer.parentElement;
     const link = node?.closest("a") ?? null;
-    const href = link?.getAttribute("href") ?? "";
-    const target = normalizeLinkTarget(link?.getAttribute("target"));
     const editsLink = Boolean(
       link && (range.collapsed || (link.contains(range.startContainer) && link.contains(range.endContainer))),
     );
-    const text = editsLink && link ? (link.textContent ?? "") : editor.getSelectedText();
+    const editedLink = editsLink ? link : null;
+    const href = editedLink?.getAttribute("href") ?? "";
+    const target = normalizeLinkTarget(editedLink?.getAttribute("target"));
+    const text = editedLink ? (editedLink.textContent ?? "") : editor.getSelectedText();
 
     this._linkRequestController?.abort();
     const controller = new AbortController();
@@ -935,7 +936,7 @@ export class RichText {
         href,
         text,
         target: target || "_self",
-        canRemove: Boolean(link),
+        canRemove: Boolean(editedLink),
         signal: controller.signal,
         richText: this,
       });
