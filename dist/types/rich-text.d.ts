@@ -66,6 +66,10 @@ export type LinkPickerContext = {
      */
     href: string;
     /**
+     * Current link text or selected text.
+     */
+    text: string;
+    /**
      * Aborted when the panel opening ends.
      */
     signal: AbortSignal;

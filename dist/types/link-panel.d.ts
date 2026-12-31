@@ -42,6 +42,7 @@ export declare class LinkPanel {
     _resolve: ((value: import("./rich-text.js").LinkRequestResult | null) => void) | null;
     _initialText: string;
     _renderPicker: import("./rich-text.js").LinkPickerRenderer | null;
+    _reportError: (error: unknown) => void;
     /** @type {AbortController | null} */
     _pickerController: AbortController | null;
     /** @type {(() => void) | null} */
@@ -50,11 +51,12 @@ export declare class LinkPanel {
     _pickerContains: ((target: Node) => boolean) | null;
     /**
      * @param {HTMLElement} parent
-     * @param {{ labels?: Partial<LinkLabels>, renderPicker?: import("./rich-text.js").LinkPickerRenderer | null }} [options]
+     * @param {{ labels?: Partial<LinkLabels>, renderPicker?: import("./rich-text.js").LinkPickerRenderer | null, reportError?: (error: unknown) => void }} [options]
      */
-    constructor(parent: HTMLElement, { labels, renderPicker }?: {
+    constructor(parent: HTMLElement, { labels, renderPicker, reportError }?: {
         labels?: Partial<LinkLabels>;
         renderPicker?: import("./rich-text.js").LinkPickerRenderer | null;
+        reportError?: (error: unknown) => void;
     });
     /** @returns {boolean} */
     get isOpen(): boolean;
@@ -71,8 +73,11 @@ export declare class LinkPanel {
     }): Promise<import("./rich-text.js").LinkRequestResult | null>;
     cancel(): void;
     destroy(): void;
-    /** @param {string} href */
-    _openPicker(href: string): void;
+    /**
+     * @param {string} href
+     * @param {string} text
+     */
+    _openPicker(href: string, text: string): void;
     /** @param {import("./rich-text.js").LinkPickerSelection} selection */
     _selectPickerValue(selection: import("./rich-text.js").LinkPickerSelection): void;
     _closePicker(): void;

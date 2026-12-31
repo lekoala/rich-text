@@ -68,6 +68,7 @@ import { sanitizeToDOMFragment } from "./sanitize.js";
  * @typedef {Object} LinkPickerContext
  * @property {HTMLElement} container Empty container inside the link panel. It is emptied after every close.
  * @property {string} href URL currently being edited, or an empty string when creating a link.
+ * @property {string} text Current link text or selected text.
  * @property {AbortSignal} signal Aborted when the panel opening ends.
  * @property {(selection: LinkPickerSelection) => void} select Write a picker selection to the panel fields.
  *
@@ -917,6 +918,11 @@ export class RichText {
       this.linkPanel = new LinkPanel(this.shell, {
         labels: this.options.linkLabels,
         renderPicker: this.options.renderLinkPicker,
+        reportError: (error) => {
+          this.source.dispatchEvent(
+            new CustomEvent("richtext:linkerror", { bubbles: true, detail: { error } }),
+          );
+        },
       });
     }
   }

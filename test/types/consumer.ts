@@ -30,7 +30,7 @@ const options: RichTextOptions = {
     target: target === "_blank" ? "_self" : "_blank",
   }),
   linkLabels: frenchLinkLabels,
-  renderLinkPicker({ container, select, signal }: LinkPickerContext) {
+  renderLinkPicker({ container, text, select, signal }: LinkPickerContext) {
     container.append(document.createElement("span"));
     select({ href: "/docs", text: "Documentation" });
     signal.addEventListener("abort", () => undefined);

@@ -260,13 +260,14 @@ started, the editor was disposed or the targeted content changed or was removed.
 
 Use `renderLinkPicker` when an application needs a source picker (for example an internal-page search) without
 rewriting the whole link panel. The renderer is called once for each panel opening with an empty container inside
-the panel, the current `href`, a `select` callback and an `AbortSignal` tied to that opening.
+the panel, the current `href`, the current display/selected `text`, a `select` callback and an `AbortSignal` tied to
+that opening.
 It may return a handle with `cleanup()` and, when the picker creates a top-layer surface outside that container, a
 `contains(target)` predicate. Closing the panel for any reason aborts the signal, runs the cleanup and empties the
 container.
 
 ```js
-renderLinkPicker({ container, href, select, signal }) {
+renderLinkPicker({ container, href, text, select, signal }) {
   // Render application UI in container. It fills the panel fields; rich-text still owns
   // display text, target, validation, cancellation, focus, application and undo.
   select({ href: "/docs", text: "Documentation" });
@@ -284,7 +285,8 @@ renderLinkPicker({ container, href, select, signal }) {
 ```
 
 `select` only writes the panel fields; it does not apply the link. Direct URL entry remains available. A picker
-selection after the opening has ended is ignored. This seam is deliberately narrow and provider-agnostic: it is
+selection after the opening has ended is ignored. A picker cleanup failure is reported with `richtext:linkerror`
+without interrupting the panel's closing or cancellation. This seam is deliberately narrow and provider-agnostic: it is
 not a plugin registry, and rich-text remains ignorant of any combobox, media library or CMS API. It belongs to the
 built-in panel; a custom `requestLink` replaces that panel and therefore owns picker composition itself.
 
@@ -306,12 +308,18 @@ box.configure({
 });
 
 source.addEventListener("combobox:select", (event) => {
-  select({ href: event.detail.item.value, text: event.detail.item.label });
+  // Keep existing selected text; use the CMS title only as the default label for a new link.
+  select(
+    text.trim()
+      ? { href: event.detail.item.value }
+      : { href: event.detail.item.value, text: event.detail.item.label },
+  );
 });
 ```
 
 The same `signal` is passed to `fetch`, so a newer search, closing the picker or disposing the panel cannot fill
-stale results. The URL input remains free-form: picking a CMS page is an enrichment, never a requirement.
+stale results. The URL input remains free-form: picking a CMS page is an enrichment, never a requirement. When text was
+already selected, the recipe preserves it instead of replacing it with the CMS title.
 
 ## Toolbar
 

@@ -18,8 +18,8 @@ test("a picker selection writes panel fields and its opening lifecycle is cleane
     mount({
       html: "<p>Hello</p>",
       options: {
-        renderLinkPicker({ container, href, signal, select }) {
-          window.pickerState = { href, cleanups: 0, aborted: false };
+        renderLinkPicker({ container, href, text, signal, select }) {
+          window.pickerState = { href, text, cleanups: 0, aborted: false };
           signal.addEventListener("abort", () => (window.pickerState.aborted = true));
           const choose = document.createElement("button");
           choose.type = "button";
@@ -31,7 +31,13 @@ test("a picker selection writes panel fields and its opening lifecycle is cleane
       },
     }),
   );
-  await page.evaluate(() => caretIn("Hello", 5));
+  await page.evaluate(() => {
+    const node = rt.surface.querySelector("p").firstChild;
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, 5);
+    rt.squire.setSelection(range);
+  });
   await page.locator('[data-command="link"]').click();
 
   await page.locator(".rt-link-panel").getByRole("button", { name: "Choose documentation" }).click();
@@ -41,6 +47,7 @@ test("a picker selection writes panel fields and its opening lifecycle is cleane
   await page.locator(".rt-link-panel").getByRole("button", { name: "Cancel" }).click();
   expect(await page.evaluate(() => window.pickerState)).toMatchObject({
     href: "",
+    text: "Hello",
     cleanups: 1,
     aborted: true,
   });
@@ -80,4 +87,32 @@ test("picker-owned outside UI does not close the panel and stale selections are 
   await expect(page.locator(".rt-link-panel input").nth(0)).toHaveValue("");
   await expect(page.locator(".rt-link-panel input").nth(1)).toHaveValue("");
   await page.evaluate(() => document.querySelector("#picker-external").remove());
+});
+
+test("a picker cleanup failure reports an error without interrupting closing", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() =>
+    mount({
+      html: "<p>Hello</p>",
+      options: {
+        renderLinkPicker({ container }) {
+          container.append("picker");
+          return {
+            cleanup() {
+              throw new Error("third-party cleanup failed");
+            },
+          };
+        },
+      },
+    }),
+  );
+  await page.evaluate(() => caretIn("Hello", 5));
+  await page.locator('[data-command="link"]').click();
+  await expect(page.locator(".rt-link-panel")).toBeVisible();
+
+  await page.locator(".rt-link-panel").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator(".rt-link-panel")).toBeHidden();
+  await expect(page.locator(".rt-panel-picker")).toBeHidden();
+  expect(await page.evaluate(() => window.events)).toContain("richtext:linkerror");
+  expect(await page.evaluate(() => rt._linkRequestController)).toBeNull();
 });

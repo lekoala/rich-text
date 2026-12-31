@@ -19,11 +19,11 @@ async function openLinkPanel(page) {
 }
 
 function urlInput(page) {
-  return page.locator(".rt-link-panel input").nth(0);
+  return page.locator(".rt-link-panel input.rt-panel-input").nth(0);
 }
 
 function textInput(page) {
-  return page.locator(".rt-link-panel input").nth(1);
+  return page.locator(".rt-link-panel input.rt-panel-input").nth(1);
 }
 
 test("choosing a CMS result fills the standard panel without closing it", async ({ page }) => {
@@ -45,6 +45,35 @@ test("choosing a CMS result fills the standard panel without closing it", async 
   );
   await expect(page.locator("combo-box")).toHaveCount(0);
   await expect(page.locator(".cb-popover")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("a CMS title does not replace text already selected in the editor", async ({ page }) => {
+  const errors = await openRecipe(page);
+  await page.locator(".rt-editor").click();
+  await page.evaluate(() => {
+    const richText = document.querySelector("#note-editor").richText;
+    const node = richText.surface.querySelector("p").firstChild;
+    const start = node.data.indexOf("documentation");
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, start + "documentation".length);
+    richText.squire.setSelection(range);
+  });
+  await page.locator('[data-command="link"]').click();
+  await expect(page.locator("combo-box .cb-input")).toBeVisible();
+
+  await page.locator("combo-box .cb-input").fill("doc");
+  const result = page.locator('.cb-popover [role="option"]', { hasText: "Documentation" });
+  await expect(result).toBeVisible();
+  await result.click();
+
+  await expect(urlInput(page)).toHaveValue("/docs");
+  await expect(textInput(page)).toHaveValue("documentation");
+  await page.locator(".rt-link-panel").getByRole("button", { name: "Apply" }).click();
+  await expect(page.locator("#note")).toHaveValue(
+    '<p>Read the <a href="/docs">documentation</a> before contacting support.</p>',
+  );
   expect(errors).toEqual([]);
 });
 

@@ -3725,7 +3725,9 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
   };
 
   class LinkPanel {
-    constructor(parent, { labels = {}, renderPicker = null } = {}) {
+    constructor(parent, { labels = {}, renderPicker = null, reportError = () => {
+      return;
+    } } = {}) {
       const doc = parent.ownerDocument;
       const text = { ...DEFAULT_LABELS };
       for (const key of Object.keys(DEFAULT_LABELS)) {
@@ -3802,6 +3804,7 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
       this._resolve = null;
       this._initialText = "";
       this._renderPicker = renderPicker;
+      this._reportError = reportError;
       this._pickerController = null;
       this._pickerCleanup = null;
       this._pickerContains = null;
@@ -3833,7 +3836,7 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
         this._resolve = resolve;
       });
       if (this._renderPicker)
-        this._openPicker(href);
+        this._openPicker(href, text);
       this.panel.open(anchor);
       this.input.select();
       return answer;
@@ -3846,7 +3849,7 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
       this._settle(null);
       this.panel.destroy();
     }
-    _openPicker(href) {
+    _openPicker(href, text) {
       this._pickerController = new AbortController;
       const signal = this._pickerController.signal;
       this.pickerContainer.hidden = false;
@@ -3854,6 +3857,7 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
         const handle = this._renderPicker?.({
           container: this.pickerContainer,
           href,
+          text,
           signal,
           select: (selection) => {
             if (!signal.aborted)
@@ -3886,6 +3890,8 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
       this._pickerController = null;
       try {
         cleanup?.();
+      } catch (error) {
+        this._reportError(error);
       } finally {
         this.pickerContainer.replaceChildren();
         this.pickerContainer.hidden = true;
@@ -7242,7 +7248,10 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       if (!this.linkPanel) {
         this.linkPanel = new LinkPanel(this.shell, {
           labels: this.options.linkLabels,
-          renderPicker: this.options.renderLinkPicker
+          renderPicker: this.options.renderLinkPicker,
+          reportError: (error) => {
+            this.source.dispatchEvent(new CustomEvent("richtext:linkerror", { bubbles: true, detail: { error } }));
+          }
         });
       }
     }

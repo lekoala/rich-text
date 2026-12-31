@@ -26,9 +26,9 @@ const DEFAULT_LABELS = {
 export class LinkPanel {
   /**
    * @param {HTMLElement} parent
-   * @param {{ labels?: Partial<LinkLabels>, renderPicker?: import("./rich-text.js").LinkPickerRenderer | null }} [options]
+   * @param {{ labels?: Partial<LinkLabels>, renderPicker?: import("./rich-text.js").LinkPickerRenderer | null, reportError?: (error: unknown) => void }} [options]
    */
-  constructor(parent, { labels = {}, renderPicker = null } = {}) {
+  constructor(parent, { labels = {}, renderPicker = null, reportError = () => undefined } = {}) {
     const doc = parent.ownerDocument;
     const text = { ...DEFAULT_LABELS };
     for (const key of /** @type {(keyof LinkLabels)[]} */ (Object.keys(DEFAULT_LABELS))) {
@@ -113,6 +113,7 @@ export class LinkPanel {
     this._resolve = null;
     this._initialText = "";
     this._renderPicker = renderPicker;
+    this._reportError = reportError;
     /** @type {AbortController | null} */
     this._pickerController = null;
     /** @type {(() => void) | null} */
@@ -156,7 +157,7 @@ export class LinkPanel {
     const answer = new Promise((resolve) => {
       this._resolve = resolve;
     });
-    if (this._renderPicker) this._openPicker(href);
+    if (this._renderPicker) this._openPicker(href, text);
     this.panel.open(anchor);
     this.input.select();
     return answer;
@@ -172,8 +173,11 @@ export class LinkPanel {
     this.panel.destroy();
   }
 
-  /** @param {string} href */
-  _openPicker(href) {
+  /**
+   * @param {string} href
+   * @param {string} text
+   */
+  _openPicker(href, text) {
     this._pickerController = new AbortController();
     const signal = this._pickerController.signal;
     this.pickerContainer.hidden = false;
@@ -181,6 +185,7 @@ export class LinkPanel {
       const handle = this._renderPicker?.({
         container: this.pickerContainer,
         href,
+        text,
         signal,
         select: (selection) => {
           if (!signal.aborted) this._selectPickerValue(selection);
@@ -214,6 +219,9 @@ export class LinkPanel {
     this._pickerController = null;
     try {
       cleanup?.();
+    } catch (error) {
+      // Third-party teardown must never interrupt panel closing or leave the link request unsettled.
+      this._reportError(error);
     } finally {
       this.pickerContainer.replaceChildren();
       this.pickerContainer.hidden = true;
