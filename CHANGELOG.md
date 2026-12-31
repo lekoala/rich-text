@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - Add a narrow `renderLinkPicker` seam: applications can render a provider-agnostic source picker inside the
   built-in link panel, with the current href/text and an abortable opening context, while rich-text keeps ownership
