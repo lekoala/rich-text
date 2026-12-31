@@ -382,6 +382,24 @@ test.describe("paste", () => {
     );
   });
 
+  test("pasting a URL over an existing rich link edits it in place", async ({ page, browserName }) => {
+    test.skip(browserName === "firefox", "Firefox ignores clipboardData on synthetic paste events");
+    await open(page);
+    await page.evaluate(() => {
+      mount({ html: '<p><a href="/old" target="_blank" rel="noopener"><b>rich</b> text</a></p>' });
+      const rich = rt.surface.querySelector("b").firstChild;
+      const range = document.createRange();
+      range.setStart(rich, 1);
+      range.setEnd(rich, 3);
+      rt.squire.focus();
+      rt.squire.setSelection(range);
+    });
+    await paste(page, { "text/plain": "https://new.test/page" });
+    await expect(page.locator("#note")).toHaveValue(
+      '<p><a href="https://new.test/page" target="_blank" rel="noopener"><b>rich</b> text</a></p>',
+    );
+  });
+
   test("pasted and dropped files are handed to the application, never inserted", async ({
     page,
     browserName,
@@ -481,6 +499,31 @@ test.describe("links", () => {
     });
     await expect(page.locator(".rt-editor a")).toHaveText("Hello");
     await expect(page.locator("#note")).toHaveValue('<p><a href="https://a.test">Hello</a> world</p>');
+  });
+
+  test("an async answer is dropped when the target content changes meanwhile", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({
+        html: '<p>Go <a href="/old">here</a> now</p>',
+        options: {
+          requestLink: ({ signal }) => {
+            window.linkSignal = signal;
+            return new Promise((resolve) => (window.resolveLink = resolve));
+          },
+        },
+      });
+      caretIn("here", 2);
+    });
+    await page.locator('[data-command="link"]').click();
+    // Mutation and resolution in the same task exercise the final content check, not only observer ordering.
+    await page.evaluate(() => {
+      rt.surface.querySelector("a").firstChild.data = "changed";
+      window.resolveLink({ href: "/new", text: "Replacement" });
+    });
+    await expect.poll(() => page.evaluate(() => window.linkSignal.aborted)).toBe(true);
+    await expect(page.locator('.rt-editor a[href="/new"]')).toHaveCount(0);
+    await expect(page.locator(".rt-editor")).not.toHaveText(/Replacement/);
   });
 
   test("an async answer is dropped after readonly, content replacement or a newer request", async ({
@@ -740,6 +783,27 @@ test.describe("links", () => {
     );
   });
 
+  test("rich selections use Squire's adjacent-link representation", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({
+        html: "<p>Hello <b>bold</b> plain <i>italic</i> end</p>",
+        options: { requestLink: () => window.nextLink },
+      });
+      window.nextLink = { href: "/x" };
+      const bold = rt.surface.querySelector("b").firstChild;
+      const italic = rt.surface.querySelector("i").firstChild;
+      const range = document.createRange();
+      range.setStart(bold, 1);
+      range.setEnd(italic, 3);
+      rt.squire.setSelection(range);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>Hello <b>b<a href="/x">old</a></b><a href="/x"> plain </a><i><a href="/x">ita</a>lic</i> end</p>',
+    );
+  });
+
   test("wraps each block of a multi-block selection instead of nesting blocks in a link", async ({
     page,
   }) => {
@@ -788,7 +852,7 @@ test.describe("links", () => {
     );
   });
 
-  test("explicit replacement text flattens a multi-block selection into one link", async ({ page }) => {
+  test("explicit replacement text uses Squire block normalization", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {
       mount({
@@ -805,10 +869,10 @@ test.describe("links", () => {
       rt.squire.setSelection(range);
     });
     await page.locator('[data-command="link"]').click();
-    await expect(page.locator("#note")).toHaveValue('<p>Fi<a href="/blocks">Both</a></p><p>ond</p>');
+    await expect(page.locator("#note")).toHaveValue('<p>Fi<a href="/blocks">Both</a>ond</p>');
   });
 
-  test("a selection starting inside a mention links the whole mention atomically", async ({ page }) => {
+  test("link creation intersecting a mention is rejected", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {
       mount({ html: `<p>a${MENTION}bc</p>`, options: { requestLink: () => window.nextLink } });
@@ -821,10 +885,9 @@ test.describe("links", () => {
       rt.squire.setSelection(range);
     });
     await page.locator('[data-command="link"]').click();
-    const link = page.locator('.rt-editor a[href="/mention"]');
-    await expect(link.locator("[data-rt-mention]")).toHaveText("@Ann");
-    await expect(link).toHaveText("@Annb");
-    await expect(page.locator("#note")).toHaveValue(/data-id="p1"/);
+    await expect(page.locator('.rt-editor a[href="/mention"]')).toHaveCount(0);
+    await expect(page.locator(".rt-editor [data-rt-mention]")).toHaveText("@Ann");
+    expect(await page.evaluate(() => window.events)).toContain("richtext:linkerror");
   });
 
   test("editing a rich link without text preserves inline content, title and target", async ({ page }) => {

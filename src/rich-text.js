@@ -5,12 +5,17 @@ import {
   isSafeHref,
   matchSuggestionText,
   mentionFromElement,
-  normalizeLinkRel,
   normalizeLinkTarget,
   normalizeToolbar,
   toolbarSections,
 } from "./helpers.js";
 import { createToolbarIcon } from "./icons.js";
+import {
+  applyLinkEdit,
+  editedLinkForRange,
+  linkTargetFingerprint,
+  selectionIncludesMention,
+} from "./link-edit.js";
 import { LinkPanel } from "./link-panel.js";
 import { AnchoredPanel } from "./panel.js";
 import { sanitizeToDOMFragment } from "./sanitize.js";
@@ -459,6 +464,9 @@ export class RichText {
     if (this._settingEditor) return;
     switch (event.type) {
       case "input": {
+        // Live ranges track structural survival, not content equality: any edit made while a provider is
+        // answering invalidates that link request rather than overwriting the user's intermediate edit.
+        if (this._linkRequestController) this._cancelLinkRequest();
         const before = this.source.value;
         this._syncFromEditor(true);
         if (this.source.value !== before) this.#assistant?.invalidate();
@@ -915,13 +923,11 @@ export class RichText {
     const { startContainer, endContainer } = range;
     const node = startContainer instanceof Element ? startContainer : startContainer.parentElement;
     const link = node?.closest("a") ?? null;
-    const editsLink = Boolean(
-      link && (range.collapsed || (link.contains(range.startContainer) && link.contains(range.endContainer))),
-    );
-    const editedLink = editsLink ? link : null;
+    const editedLink = editedLinkForRange(range);
     const href = editedLink?.getAttribute("href") ?? "";
     const target = normalizeLinkTarget(editedLink?.getAttribute("target"));
     const text = editedLink ? (editedLink.textContent ?? "") : editor.getSelectedText();
+    const fingerprint = linkTargetFingerprint(range, editedLink);
 
     this._linkRequestController?.abort();
     const controller = new AbortController();
@@ -966,11 +972,12 @@ export class RichText {
 
     // The answer applies to the selection it was asked for, or not at all: it is dropped after dispose, a
     // newer request, a content replacement (setHTML/sync/reset), a readonly/disabled switch, or an edit
-    // that removed the targeted nodes.
+    // that removed or changed the targeted content.
     if (next == null || this._disposed || request !== this._linkRequest || !this.editable) return;
     if (range.startContainer !== startContainer || range.endContainer !== endContainer) return;
     if (!this.surface.contains(startContainer) || !this.surface.contains(endContainer)) return;
     if (link && (!link.isConnected || !this.surface.contains(link))) return;
+    if (linkTargetFingerprint(range, editedLink) !== fingerprint) return;
 
     editor.focus();
     editor.setSelection(range);
@@ -987,86 +994,25 @@ export class RichText {
 
     if (!value) {
       // Squire's removeLink acts on the selection: from a bare caret inside a link it would do nothing.
-      if (editsLink && link && range.collapsed) {
+      if (editedLink && range.collapsed) {
         const whole = this.source.ownerDocument.createRange();
-        whole.selectNodeContents(link);
+        whole.selectNodeContents(editedLink);
         editor.setSelection(whole);
       }
       editor.removeLink();
       return;
     }
 
-    this._applyLinkEdit(next, range, editsLink ? link : null);
-  }
-
-  /**
-   * Apply a link insertion/edit as one undoable document mutation. Direct DOM mutation is deliberate here:
-   * Squire's format commands wrap each text node separately, which would put anchors inside atomic mentions
-   * or split a rich link; `saveUndoState` is Squire's documented checkpoint for this kind of edit.
-   * @param {LinkRequestResult} result already normalized and validated
-   * @param {Range} range live selection captured with the request
-   * @param {HTMLAnchorElement | null} link existing link edited as a whole
-   */
-  _applyLinkEdit(result, range, link) {
-    const editor = this.squire;
-    const doc = this.source.ownerDocument;
-    editor.saveUndoState(range);
-
-    /** @type {HTMLAnchorElement} */
-    let applied;
-    let collapseAfter = false;
-    if (link) {
-      applied = link;
-      applyLinkAttributes(applied, result.href, result.target, true);
-      if (result.text != null) {
-        applied.textContent = result.text;
-        collapseAfter = true;
-      }
-    } else {
-      applied = doc.createElement("a");
-      applyLinkAttributes(applied, result.href, result.target, false);
-      if (range.collapsed) {
-        applied.textContent = result.text ?? result.href;
-        range.insertNode(applied);
-      } else {
-        const segments = inlineSelectionSegments(range, this.surface);
-        /** @type {Range | null} */
-        let insertionRange = null;
-        /** @type {Range | null} */
-        let lastRange = null;
-        const touchedBlocks = new Set();
-        for (const segment of segments) {
-          if (segment.block) touchedBlocks.add(segment.block);
-          const selectedRange = segment.range;
-          const fragment = selectedRange.extractContents();
-          lastRange = selectedRange;
-          if (result.text != null) {
-            insertionRange ??= selectedRange.cloneRange();
-            continue;
-          }
-          unwrapFragmentLinks(fragment);
-          const links = wrapFragmentInLinks(fragment, result, doc);
-          selectedRange.insertNode(fragment);
-          if (links.length) applied = links.at(-1) ?? applied;
-        }
-        if (result.text != null) {
-          applied.textContent = result.text;
-          (insertionRange ?? range).insertNode(applied);
-        } else if (!applied.isConnected) {
-          applied.textContent = result.href;
-          (lastRange ?? range).insertNode(applied);
-        }
-        for (const block of touchedBlocks) removeEmptyEditableBlocks(block, this.surface);
-      }
-      collapseAfter = true;
+    if (!editedLink && selectionIncludesMention(range)) {
+      this.source.dispatchEvent(
+        new CustomEvent("richtext:linkerror", {
+          bubbles: true,
+          detail: { reason: "mention", href: value },
+        }),
+      );
+      return;
     }
-
-    if (collapseAfter && applied.parentNode) {
-      const after = doc.createRange();
-      after.setStartAfter(applied);
-      after.collapse(true);
-      editor.setSelection(after);
-    }
+    applyLinkEdit(editor, next, range, this.surface, editedLink);
   }
 
   _updateToolbarState() {
@@ -1369,9 +1315,10 @@ export class RichText {
         : `http://${match[1]}`
       : `mailto:${match[0]}`;
     if (!isSafeHref(href)) return;
+    if (!editedLinkForRange(range) && selectionIncludesMention(range)) return;
     event.preventDefault();
     event.stopPropagation();
-    this.squire.makeLink(href);
+    applyLinkEdit(this.squire, { href }, range, this.surface, editedLinkForRange(range));
   }
 
   /** Grow a non-collapsed selection so that it never starts or ends inside a mention. */
@@ -1693,155 +1640,6 @@ function normalizeLinkAnswer(answer) {
     result.target = answer.target;
   }
   return result;
-}
-
-/**
- * @param {HTMLAnchorElement} link
- * @param {string} href
- * @param {"_self" | "_blank" | undefined} target
- * @param {boolean} preserveTarget
- */
-function applyLinkAttributes(link, href, target, preserveTarget) {
-  link.setAttribute("href", href);
-  const current = normalizeLinkTarget(link.getAttribute("target"));
-  const next = target === undefined ? (preserveTarget ? current : "") : normalizeLinkTarget(target);
-  if (next) link.setAttribute("target", next);
-  else link.removeAttribute("target");
-  const rel = normalizeLinkRel(link.getAttribute("rel"), next);
-  if (rel) link.setAttribute("rel", rel);
-  else link.removeAttribute("rel");
-}
-
-/** @param {DocumentFragment} fragment */
-function unwrapFragmentLinks(fragment) {
-  for (const link of [...fragment.querySelectorAll("a")]) link.replaceWith(...link.childNodes);
-}
-
-const LINK_STRUCTURES = /^(?:P|LI|BLOCKQUOTE|UL|OL|DIV)$/;
-const LINK_BLOCKS = /^(?:P|LI|BLOCKQUOTE|DIV)$/;
-
-/**
- * Split the live content into inline runs at block boundaries. A list item with a nested list can therefore
- * contribute its own direct text without swallowing the nested items.
- * @param {Range} selection
- * @param {HTMLElement} root
- * @returns {{ range: Range, block: Element | null }[]}
- */
-function inlineSelectionSegments(selection, root) {
-  const doc = root.ownerDocument;
-  /** @type {{ range: Range, block: Element | null }[]} */
-  const segments = [];
-
-  /**
-   * @param {Node} container
-   * @param {Element | null} block
-   */
-  const collect = (container, block) => {
-    /** @type {Node[]} */
-    let run = [];
-    const flush = () => {
-      if (!run.length) return;
-      const range = doc.createRange();
-      range.setStartBefore(run[0]);
-      range.setEndAfter(run[run.length - 1]);
-      const intersected = intersectInlineRange(selection, range);
-      if (intersected) segments.push({ range: intersected, block });
-      run = [];
-    };
-
-    for (const child of container.childNodes) {
-      if (child instanceof Element && LINK_STRUCTURES.test(child.nodeName)) {
-        flush();
-        collect(child, LINK_BLOCKS.test(child.nodeName) ? child : block);
-      } else {
-        run.push(child);
-      }
-    }
-    flush();
-  };
-
-  collect(root, null);
-  return segments;
-}
-
-/**
- * @param {Range} selection
- * @param {Range} segment
- * @returns {Range | null}
- */
-function intersectInlineRange(selection, segment) {
-  if (selection.comparePoint(segment.startContainer, segment.startOffset) === 1) return null;
-  if (selection.comparePoint(segment.endContainer, segment.endOffset) === -1) return null;
-  const range = segment.cloneRange();
-  if (selection.comparePoint(segment.startContainer, segment.startOffset) === -1) {
-    range.setStart(selection.startContainer, selection.startOffset);
-  }
-  if (selection.comparePoint(segment.endContainer, segment.endOffset) === 1) {
-    range.setEnd(selection.endContainer, selection.endOffset);
-  }
-  return range.collapsed ? null : range;
-}
-
-/**
- * Range extraction leaves cloned block shells behind when a selection covered all their content.
- * @param {Element} block
- * @param {HTMLElement} root
- */
-function removeEmptyEditableBlocks(block, root) {
-  let current = block;
-  while (current !== root && root.contains(current)) {
-    const empty =
-      !(current.textContent ?? "").replace(/[\s\u200B]+/g, "") &&
-      !current.querySelector("br, [data-rt-mention]");
-    if (!empty) return;
-    const parent = current.parentElement;
-    current.remove();
-    current = parent?.closest("p, li, blockquote, ul, ol") ?? root;
-  }
-}
-
-/**
- * Links are inline: wrap each block's selected inline content separately instead of inserting blocks inside
- * one anchor. Loose inline runs still share one anchor.
- * @param {DocumentFragment} fragment
- * @param {LinkRequestResult} result
- * @param {Document} doc
- * @returns {HTMLAnchorElement[]}
- */
-function wrapFragmentInLinks(fragment, result, doc) {
-  /** @type {HTMLAnchorElement[]} */
-  const links = [];
-
-  /** @param {Node} parent */
-  const wrapLevel = (parent) => {
-    /** @type {Node[]} */
-    let run = [];
-    const flush = () => {
-      if (!run.length) return;
-      const meaningful = run.some((node) => node.nodeType === 1 || node.textContent?.trim());
-      if (meaningful) {
-        const link = doc.createElement("a");
-        applyLinkAttributes(link, result.href, result.target, false);
-        parent.insertBefore(link, run[0]);
-        link.append(...run);
-        links.push(link);
-      }
-      run = [];
-    };
-
-    for (const child of [...parent.childNodes]) {
-      if (child instanceof Element && LINK_STRUCTURES.test(child.nodeName)) {
-        flush();
-        wrapLevel(child);
-      } else {
-        run.push(child);
-      }
-    }
-    flush();
-  };
-
-  wrapLevel(fragment);
-  return links;
 }
 
 /** @param {SuggestionProvider} provider @param {any} item @returns {string} */

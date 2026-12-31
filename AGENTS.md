@@ -7,8 +7,10 @@ Build a small, opinionated rich-text form control around Squire. Do not build a 
 ## Invariants
 
 - The authored `<textarea>` is always the form-value owner.
-- Squire owns contenteditable editing rules, selection, history, paste normalisation and browser quirks. Never fork or
-  copy Squire internals into this package.
+- Squire owns contenteditable editing rules, selection, history, paste normalisation and browser quirks. Never copy
+  Squire internals into this package. Prefer its public API and accept its conventions when they are functionally
+  sufficient; if a real limitation appears, prefer an upstream improvement—or, as a last resort, a minimal maintained
+  fork—over reimplementing engine behavior in rich-text.
 - `<rich-text>` is a declarative lifecycle boundary only. It has no Shadow DOM and is not form-associated.
 - Importing normal source modules never registers a custom element. `src/define.js` is the side-effect entry.
 - Sanitisation is mandatory. Unsafe raw HTML must never be inserted through a bypass path. The sanitizer policy is

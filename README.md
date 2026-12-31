@@ -231,18 +231,29 @@ return it only when the user really changed the display text.
 | Context                       | `text` absent                     | `text` explicitly provided                |
 | ----------------------------- | --------------------------------- | ----------------------------------------- |
 | insertion without a selection | uses the URL as link text         | inserts that plain text                   |
-| insertion with a selection    | preserves the selected rich HTML  | replaces the selection with plain text    |
+| insertion with a selection    | preserves the selected formatting | replaces the selection with plain text    |
 | editing an existing link      | preserves the link's rich content | replaces the link content with plain text |
 
 An empty `text` is treated as absent so a created link never becomes invisible. When `target` is absent, editing
 preserves the current target and creation uses no target; `"_self"` removes the target without serializing
 `target="_self"`. Only `_blank` is serialized as a target. The `rel` vocabulary is `noopener`, `noreferrer`,
 `nofollow`, `ugc` and `sponsored`; `_blank` always adds `noopener`, and `opener` is always removed. This target/rel
-policy applies equally to editing, initial HTML, paste/drop HTML, suggestion HTML and provider answers.
+policy applies equally to editing, initial HTML, paste/drop HTML, suggestion HTML and provider answers. Pasting a
+lone URL over selected text uses the same edit path; when that selection belongs to an existing link, the link is
+edited in place instead of losing its target/rel or inline formatting.
+
+Link creation deliberately delegates document structure to Squire. A selection spanning several inline formats can
+therefore be represented by adjacent anchors with the same `href` rather than one wrapper anchor. Explicit
+replacement text across block boundaries likewise follows Squire's insertion normalisation, which can merge the
+boundary paragraphs. These are accepted engine semantics: rich-text does not maintain a parallel segmentation and
+reconstruction engine. A new link whose selection intersects an atomic mention is rejected instead, because Squire's
+format walker does not know the mention's `contenteditable="false"` invariant; this reports `richtext:linkerror`
+with `detail.reason === "mention"` and leaves the mention intact. Editing an already-existing link in place remains
+supported.
 
 The answer is applied to the selection it was requested for, as one undoable edit, and dropped if meanwhile the
 editor became readonly/disabled, its content was replaced (`setHTML`, `sync`, reset), another link request
-started, the editor was disposed or the targeted text was removed. A rejected or malformed answer reports
+started, the editor was disposed or the targeted content changed or was removed. A rejected or malformed answer reports
 `richtext:linkerror`; stale rejections are ignored.
 
 ## Toolbar
