@@ -764,6 +764,30 @@ test.describe("links", () => {
     );
   });
 
+  test("linking across a nested list preserves the list structure and parent text", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({
+        html: "<ul><li>Parent<ul><li>Child</li></ul></li><li>Sibling</li></ul>",
+        options: { requestLink: () => window.nextLink },
+      });
+      window.nextLink = { href: "/nested" };
+      const walker = document.createTreeWalker(rt.surface, NodeFilter.SHOW_TEXT);
+      const texts = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) texts.push(node);
+      const parent = texts.find((node) => node.data === "Parent");
+      const sibling = texts.find((node) => node.data === "Sibling");
+      const range = document.createRange();
+      range.setStart(parent, 2);
+      range.setEnd(sibling, 3);
+      rt.squire.setSelection(range);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator("#note")).toHaveValue(
+      '<ul><li><p>Pa<a href="/nested">rent</a></p><ul><li><a href="/nested">Child</a></li></ul></li><li><a href="/nested">Sib</a>ling</li></ul>',
+    );
+  });
+
   test("explicit replacement text flattens a multi-block selection into one link", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {
