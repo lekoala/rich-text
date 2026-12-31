@@ -62,7 +62,6 @@ import { sanitizeToDOMFragment } from "./sanitize.js";
  * @property {string} [suggestionsLabel] Accessible name of the suggestion popup. Defaults to "Suggestions".
  * @property {SuggestionProvider[]} [suggestions]
  * @property {(context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>} [requestLink]
- * @property {false | "auto" | "native"} [writingAssistant] Native on-device writing assistance.
  * @property {Partial<import("./writing-assistant.js").WritingAssistantLabels>} [writingAssistantLabels]
  *   Visible and accessible writing-assistant labels.
  */
@@ -147,7 +146,6 @@ export class RichText {
      * suggestionsLabel: string,
      * suggestions: SuggestionProvider[],
      * requestLink: (context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>,
-     * writingAssistant: false | "auto" | "native",
      * writingAssistantLabels: Partial<import("./writing-assistant.js").WritingAssistantLabels>,
      * }} */
     this.options = {
@@ -157,7 +155,6 @@ export class RichText {
       suggestionsLabel: options.suggestionsLabel ?? "Suggestions",
       suggestions: options.suggestions ?? [],
       requestLink: options.requestLink ?? defaultLinkRequest,
-      writingAssistant: options.writingAssistant ?? false,
       writingAssistantLabels: options.writingAssistantLabels ?? {},
     };
 
@@ -697,8 +694,7 @@ export class RichText {
   }
 
   async #setupWritingAssistant() {
-    const mode = this.options.writingAssistant;
-    if (!mode) return;
+    if (!this.options.toolbar.includes("ai")) return;
     try {
       const { WritingAssistant } = await import("./writing-assistant.js");
       if (this._disposed) return;
@@ -729,11 +725,10 @@ export class RichText {
             if (!this._disposed) this._updateToolbarState();
           },
         },
-        mode,
         this.options.writingAssistantLabels,
       );
     } catch {
-      // Native writing assistance is optional: a browser/module failure simply leaves the command hidden.
+      // Writing assistance is optional: a browser/module failure simply leaves the command hidden.
     }
   }
 

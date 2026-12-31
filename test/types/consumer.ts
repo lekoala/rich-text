@@ -22,7 +22,6 @@ const options: RichTextOptions = {
     },
   ],
   requestLink: async ({ href }) => (isSafeHref(href) ? href : null),
-  writingAssistant: "auto",
   writingAssistantLabels: frenchAssistantLabels,
 };
 const assistantLabels: WritingAssistantLabels = {

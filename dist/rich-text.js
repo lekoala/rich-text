@@ -542,7 +542,7 @@
   function languageModel() {
     return globalThis.LanguageModel ?? null;
   }
-  async function nativeWritingAssistantAvailability(language) {
+  async function languageModelAvailability(language) {
     const model = languageModel();
     if (!model)
       return "unavailable";
@@ -556,9 +556,6 @@
       }
     } catch {}
     return "unavailable";
-  }
-  function hasGrammit(root) {
-    return Boolean(root.querySelector('.editor-badge-toolbar img[src^="chrome-extension://pkfmoknmnkbidlniedaloiijibdpjjmm/"]'));
   }
   function mentionsPreserved(beforeHtml, afterHtml, doc) {
     const identity = (html) => {
@@ -608,7 +605,7 @@
     return value;
   }
 
-  class NativeWritingAssistant {
+  class LanguageModelWritingAssistant {
     constructor(language) {
       this.language = language;
       this._sessionPromises = new Set;
@@ -622,7 +619,7 @@
       }
       const model = languageModel();
       if (!model)
-        throw new Error("The native language model is unavailable.");
+        throw new Error("The language model is unavailable.");
       const promise = model.create({
         expectedInputs: [{ type: "text", languages: [this.language] }],
         expectedOutputs: [{ type: "text", languages: [this.language] }],
@@ -654,7 +651,7 @@
     async _session() {
       const model = languageModel();
       if (!model)
-        throw new Error("The native language model is unavailable.");
+        throw new Error("The language model is unavailable.");
       const promise = model.create({
         expectedInputs: [{ type: "text", languages: [this.language] }],
         expectedOutputs: [{ type: "text", languages: [this.language] }],
@@ -859,11 +856,8 @@ ${html}`, {
 
   class WritingAssistant {
     #host;
-    #mode;
     #labels;
     #availability = "pending";
-    #external = false;
-    #contextFocusChecked = false;
     #model = null;
     #abort = null;
     #request = 0;
@@ -882,12 +876,10 @@ ${html}`, {
     #activationProgress = null;
     #controller = new AbortController;
     #disposed = false;
-    constructor(host, mode, labels = {}) {
+    constructor(host, labels = {}) {
       this.#host = host;
-      this.#mode = mode;
       this.#labels = mergeLabels(labels);
       const signal = this.#controller.signal;
-      host.shell.addEventListener("focusin", () => this.#onFocusIn(), { signal });
       host.shell.addEventListener("focusout", () => {
         queueMicrotask(() => {
           if (this.#disposed)
@@ -905,11 +897,10 @@ ${html}`, {
           this.#closeMenu();
         }
       }, { capture: true, signal });
-      this.#refreshContext();
       this.#setup();
     }
     get visible() {
-      return ["downloadable", "downloading", "available"].includes(this.#availability) && (this.#mode === "native" || !this.#external);
+      return ["downloadable", "downloading", "available"].includes(this.#availability);
     }
     get popupType() {
       return this.#availability === "available" ? "menu" : "dialog";
@@ -1003,23 +994,16 @@ ${html}`, {
       const button = this.#host.toolbar.querySelector('[data-command="ai"]');
       return button instanceof HTMLButtonElement ? button : null;
     }
-    #onFocusIn() {
-      if (this.#contextFocusChecked)
-        return;
-      this.#contextFocusChecked = true;
-      this.#refreshContext();
-    }
     async #setup() {
       try {
         const language = this.#language();
-        const availability = await nativeWritingAssistantAvailability(language);
+        const availability = await languageModelAvailability(language);
         if (this.#disposed)
           return;
         this.#availability = availability;
         if (availability === "unavailable")
           return;
-        this.#model = new NativeWritingAssistant(language);
-        this.#refreshContext();
+        this.#model = new LanguageModelWritingAssistant(language);
         if (this.visible)
           this.#host.rebuildToolbar();
       } catch {
@@ -1032,13 +1016,6 @@ ${html}`, {
       const doc = source.ownerDocument;
       const value = source.closest("[lang]")?.getAttribute("lang") || doc.documentElement.lang || "en";
       return value.split("-")[0].toLowerCase() || "en";
-    }
-    #refreshContext() {
-      if (this.#mode !== "auto" || this.#external || !hasGrammit(this.#doc()))
-        return;
-      this.#external = true;
-      this.reset();
-      this.#host.rebuildToolbar();
     }
     #ensureUi() {
       if (this.#menu && this.#previewPanel && this.#activationPanel)
@@ -6429,7 +6406,6 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         suggestionsLabel: options.suggestionsLabel ?? "Suggestions",
         suggestions: options.suggestions ?? [],
         requestLink: options.requestLink ?? defaultLinkRequest,
-        writingAssistant: options.writingAssistant ?? false,
         writingAssistantLabels: options.writingAssistantLabels ?? {}
       };
       this._controller = new AbortController;
@@ -6895,8 +6871,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       return group.children.length ? group : null;
     }
     async #setupWritingAssistant() {
-      const mode = this.options.writingAssistant;
-      if (!mode)
+      if (!this.options.toolbar.includes("ai"))
         return;
       try {
         await Promise.resolve().then(() => init_writing_assistant());
@@ -6927,7 +6902,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
             if (!this._disposed)
               this._updateToolbarState();
           }
-        }, mode, this.options.writingAssistantLabels);
+        }, this.options.writingAssistantLabels);
       } catch {}
     }
     #sanitizeHTML(html) {

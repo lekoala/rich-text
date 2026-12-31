@@ -17,7 +17,7 @@
 </head>
 <body>
   <main>
-    <a href="index.html">All demos</a> · <a href="writing-assistant.html">Native assistant</a>
+    <a href="index.html">All demos</a> · <a href="writing-assistant.html">Writing assistant</a>
     <h1>Writing assistant with Transformers.js</h1>
     <p>
       This optional demo loads the
@@ -34,7 +34,7 @@
     </p>
     <p><button id="load-polyfill" type="button">Load the local Transformers.js backend</button></p>
     <p id="status" role="status">The polyfill has not been loaded.</p>
-    <rich-text id="editor" toolbar="bold italic | bullet-list ordered-list | link blockquote || undo redo | ai" lang="fr">
+    <rich-text id="editor" toolbar="bold italic | bullet-list ordered-list | link blockquote || undo redo" lang="fr">
       <textarea id="message" rows="8" spellcheck="true" aria-label="French sample text" lang="fr"><p>Bonjour,</p><p>Nous avons bien reçus vos document. Je vous tiendrais informé des prochaine étapes.</p><p>Voici du texte en <strong>gras</strong> et un <a href="https://example.com">lien</a>.</p></textarea>
     </rich-text>
     <p id="error" role="alert"></p>
@@ -47,14 +47,13 @@
     const status = document.querySelector("#status");
     const error = document.querySelector("#error");
 
-    box.options = { writingAssistant: false };
     document.querySelector("#message").addEventListener("richtext:assistanterror", (event) => {
       error.textContent = String(event.detail.error);
     });
 
     const enableAssistant = (source) => {
       box.options = {
-        writingAssistant: "native",
+        toolbar: "bold italic | bullet-list ordered-list | link blockquote || undo redo | ai",
         writingAssistantLabels: { previewMeta: `{action} · ${source}` },
       };
     };

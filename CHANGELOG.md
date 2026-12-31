@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Simplify writing-assistant activation: declaring the `ai` toolbar command is now the only opt-in. Remove the
+  `writingAssistant` option, the `"auto"`/`"native"` modes and Grammit-specific DOM detection; external writing
+  assistants no longer affect the `LanguageModel` assistant.
+
 ## 0.4.0
 
 - Replace Unicode toolbar glyphs with embedded Tabler SVG icons rendered at a consistent size in `currentColor`;
