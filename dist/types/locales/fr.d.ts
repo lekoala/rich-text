@@ -21,4 +21,6 @@ declare const _default: {
     activationProgress: string;
 };
 export default _default;
+/** @type {import("../link-panel.js").LinkLabels} */
+export declare const linkLabels: import("../link-panel.js").LinkLabels;
 //# sourceMappingURL=fr.d.ts.map

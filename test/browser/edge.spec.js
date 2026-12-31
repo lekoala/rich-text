@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 
+// Trace screenshots hide the caret by mutating the focused surface's style, which Squire records as an edit.
+test.use({ trace: { mode: "retain-on-failure", screenshots: false, snapshots: true } });
+
 /** @param {import("@playwright/test").Page} page */
 async function open(page) {
   await page.goto("/test/fixtures/playground.html");
@@ -140,6 +143,36 @@ test.describe("sanitizer", () => {
     );
     expect(value).not.toContain('contenteditable="true"');
     expect(value).not.toMatch(/<p [^>]*data-id/);
+  });
+
+  test("normalizes link targets and rel tokens through a sanitizer round trip", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() =>
+      mount({
+        html:
+          '<p><a href="/blank" target="_blank" rel="opener nofollow invalid noopener">blank</a>' +
+          '<a href="/self" target="_self" rel="noreferrer ugc">self</a>' +
+          '<a href="/other" target="_parent" rel="sponsored opener">other</a></p>',
+      }),
+    );
+    const readLinks = () =>
+      page
+        .locator(".rt-editor a")
+        .evaluateAll((links) => links.map((link) => [link.getAttribute("target"), link.getAttribute("rel")]));
+    expect(await readLinks()).toEqual([
+      ["_blank", "noopener nofollow"],
+      [null, "noreferrer ugc"],
+      [null, "sponsored"],
+    ]);
+
+    const value = await page.locator("#note").inputValue();
+    await page.evaluate((html) => rt.setHTML(html), value);
+    expect(await page.locator("#note").inputValue()).toBe(value);
+    expect(await readLinks()).toEqual([
+      ["_blank", "noopener nofollow"],
+      [null, "noreferrer ugc"],
+      [null, "sponsored"],
+    ]);
   });
 
   test("inline styles written into the live editor never reach the value", async ({ page }) => {
@@ -349,6 +382,48 @@ test.describe("paste", () => {
     );
   });
 
+  test("pasting a URL over a mention-intersecting selection is rejected explicitly", async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName === "firefox", "Firefox ignores clipboardData on synthetic paste events");
+    await open(page);
+    await page.evaluate(() => {
+      mount({ html: `<p>a${MENTION}bc</p>` });
+      const label = rt.surface.querySelector("[data-rt-mention]").firstChild;
+      const after = [...rt.surface.querySelector("p").childNodes].find((node) => node.data === "bc");
+      const range = document.createRange();
+      range.setStart(label, 2);
+      range.setEnd(after, 1);
+      rt.squire.focus();
+      rt.squire.setSelection(range);
+    });
+    await paste(page, { "text/plain": "https://mention.test/page" });
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>a<span data-rt-mention="person" data-id="p1" contenteditable="false">@Ann</span>bc</p>',
+    );
+    await expect(page.locator('.rt-editor a[href="https://mention.test/page"]')).toHaveCount(0);
+    expect(await page.evaluate(() => window.events)).toContain("richtext:linkerror");
+  });
+
+  test("pasting a URL over an existing rich link edits it in place", async ({ page, browserName }) => {
+    test.skip(browserName === "firefox", "Firefox ignores clipboardData on synthetic paste events");
+    await open(page);
+    await page.evaluate(() => {
+      mount({ html: '<p><a href="/old" target="_blank" rel="noopener"><b>rich</b> text</a></p>' });
+      const rich = rt.surface.querySelector("b").firstChild;
+      const range = document.createRange();
+      range.setStart(rich, 1);
+      range.setEnd(rich, 3);
+      rt.squire.focus();
+      rt.squire.setSelection(range);
+    });
+    await paste(page, { "text/plain": "https://new.test/page" });
+    await expect(page.locator("#note")).toHaveValue(
+      '<p><a href="https://new.test/page" target="_blank" rel="noopener"><b>rich</b> text</a></p>',
+    );
+  });
+
   test("pasted and dropped files are handed to the application, never inserted", async ({
     page,
     browserName,
@@ -448,6 +523,31 @@ test.describe("links", () => {
     });
     await expect(page.locator(".rt-editor a")).toHaveText("Hello");
     await expect(page.locator("#note")).toHaveValue('<p><a href="https://a.test">Hello</a> world</p>');
+  });
+
+  test("an async answer is dropped when the target content changes meanwhile", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({
+        html: '<p>Go <a href="/old">here</a> now</p>',
+        options: {
+          requestLink: ({ signal }) => {
+            window.linkSignal = signal;
+            return new Promise((resolve) => (window.resolveLink = resolve));
+          },
+        },
+      });
+      caretIn("here", 2);
+    });
+    await page.locator('[data-command="link"]').click();
+    // Mutation and resolution in the same task exercise the final content check, not only observer ordering.
+    await page.evaluate(() => {
+      rt.surface.querySelector("a").firstChild.data = "changed";
+      window.resolveLink({ href: "/new", text: "Replacement" });
+    });
+    await expect.poll(() => page.evaluate(() => window.linkSignal.aborted)).toBe(true);
+    await expect(page.locator('.rt-editor a[href="/new"]')).toHaveCount(0);
+    await expect(page.locator(".rt-editor")).not.toHaveText(/Replacement/);
   });
 
   test("an async answer is dropped after readonly, content replacement or a newer request", async ({
@@ -659,6 +759,418 @@ test.describe("links", () => {
     await page.locator('[data-command="link"]').click();
     await expect.poll(() => page.evaluate(() => window.events)).toContain("richtext:linkerror");
     await expect(page.locator(".rt-editor a")).toHaveAttribute("href", "https://a.test");
+  });
+
+  test("inserts a structured link with text, target and rel", async ({ page }) => {
+    await mountLinks(page);
+    await page.evaluate(() => {
+      rt.setHTML("<p>Hello</p>");
+      window.nextLink = { href: "/docs", text: "Documentation", target: "_blank" };
+      caretIn("Hello", 5);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>Hello<a href="/docs" target="_blank" rel="noopener">Documentation</a></p>',
+    );
+  });
+
+  test("uses the URL as text for a structured insertion without text", async ({ page }) => {
+    await mountLinks(page);
+    await page.evaluate(() => {
+      rt.setHTML("<p>Hello</p>");
+      window.nextLink = { href: "mailto:hello@example.com" };
+      caretIn("Hello", 5);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator(".rt-editor a")).toHaveText("mailto:hello@example.com");
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>Hello<a href="mailto:hello@example.com">mailto:hello@example.com</a></p>',
+    );
+  });
+
+  test("wraps a selection without flattening its inline formatting", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({
+        html: "<p>Hello <b>bold</b> end</p>",
+        options: { requestLink: () => window.nextLink },
+      });
+      window.nextLink = { href: "/selection", target: "_blank" };
+      caretIn("bold", 0);
+      const range = rt.squire.getSelection();
+      range.setEnd(range.startContainer, 4);
+      rt.squire.setSelection(range);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>Hello <b><a href="/selection" target="_blank" rel="noopener">bold</a></b> end</p>',
+    );
+  });
+
+  test("rich selections use Squire's adjacent-link representation", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({
+        html: "<p>Hello <b>bold</b> plain <i>italic</i> end</p>",
+        options: { requestLink: () => window.nextLink },
+      });
+      window.nextLink = { href: "/x" };
+      const bold = rt.surface.querySelector("b").firstChild;
+      const italic = rt.surface.querySelector("i").firstChild;
+      const range = document.createRange();
+      range.setStart(bold, 1);
+      range.setEnd(italic, 3);
+      rt.squire.setSelection(range);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>Hello <b>b<a href="/x">old</a></b><a href="/x"> plain </a><i><a href="/x">ita</a>lic</i> end</p>',
+    );
+  });
+
+  test("wraps each block of a multi-block selection instead of nesting blocks in a link", async ({
+    page,
+  }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({
+        html: "<p>First</p><p>Second</p>",
+        options: { requestLink: () => window.nextLink },
+      });
+      window.nextLink = { href: "/blocks" };
+      const walker = document.createTreeWalker(rt.surface, NodeFilter.SHOW_TEXT);
+      const first = walker.nextNode();
+      const second = walker.nextNode();
+      const range = document.createRange();
+      range.setStart(first, 2);
+      range.setEnd(second, 3);
+      rt.squire.setSelection(range);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>Fi<a href="/blocks">rst</a></p><p><a href="/blocks">Sec</a>ond</p>',
+    );
+  });
+
+  test("linking across a nested list preserves the list structure and parent text", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({
+        html: "<ul><li>Parent<ul><li>Child</li></ul></li><li>Sibling</li></ul>",
+        options: { requestLink: () => window.nextLink },
+      });
+      window.nextLink = { href: "/nested" };
+      const walker = document.createTreeWalker(rt.surface, NodeFilter.SHOW_TEXT);
+      const texts = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) texts.push(node);
+      const parent = texts.find((node) => node.data === "Parent");
+      const sibling = texts.find((node) => node.data === "Sibling");
+      const range = document.createRange();
+      range.setStart(parent, 2);
+      range.setEnd(sibling, 3);
+      rt.squire.setSelection(range);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator("#note")).toHaveValue(
+      '<ul><li><p>Pa<a href="/nested">rent</a></p><ul><li><a href="/nested">Child</a></li></ul></li><li><a href="/nested">Sib</a>ling</li></ul>',
+    );
+  });
+
+  test("explicit replacement text uses Squire block normalization", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({
+        html: "<p>First</p><p>Second</p>",
+        options: { requestLink: () => window.nextLink },
+      });
+      window.nextLink = { href: "/blocks", text: "Both" };
+      const walker = document.createTreeWalker(rt.surface, NodeFilter.SHOW_TEXT);
+      const first = walker.nextNode();
+      const second = walker.nextNode();
+      const range = document.createRange();
+      range.setStart(first, 2);
+      range.setEnd(second, 3);
+      rt.squire.setSelection(range);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator("#note")).toHaveValue('<p>Fi<a href="/blocks">Both</a>ond</p>');
+  });
+
+  test("link creation intersecting a mention is rejected", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({ html: `<p>a${MENTION}bc</p>`, options: { requestLink: () => window.nextLink } });
+      window.nextLink = { href: "/mention" };
+      const label = rt.surface.querySelector("[data-rt-mention]").firstChild;
+      const after = [...rt.surface.querySelector("p").childNodes].find((node) => node.data === "bc");
+      const range = document.createRange();
+      range.setStart(label, 2);
+      range.setEnd(after, 1);
+      rt.squire.setSelection(range);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator('.rt-editor a[href="/mention"]')).toHaveCount(0);
+    await expect(page.locator(".rt-editor [data-rt-mention]")).toHaveText("@Ann");
+    expect(await page.evaluate(() => window.events)).toContain("richtext:linkerror");
+  });
+
+  test("editing a rich link without text preserves inline content, title and target", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({
+        html:
+          '<p>Go <a href="https://a.test" title="hint" target="_blank"><b>here</b><i>now</i>' +
+          MENTION +
+          "</a> end</p>",
+        options: { requestLink: () => window.nextLink },
+      });
+      window.nextLink = { href: "/documents/report" };
+      caretIn("here", 2);
+    });
+    await page.locator('[data-command="link"]').click();
+    const link = page.locator(".rt-editor a");
+    await expect(link).toHaveAttribute("href", "/documents/report");
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", "noopener");
+    await expect(link).toHaveAttribute("title", "hint");
+    expect(await link.evaluate((node) => node.innerHTML)).toContain("<b>here</b><i>now</i>");
+    await expect(link.locator("[data-rt-mention]")).toHaveText("@Ann");
+  });
+
+  test("explicit target self removes a target and explicit text flattens a rich link", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({
+        html: '<p>Go <a href="https://a.test" target="_blank"><b>here</b></a> end</p>',
+        options: { requestLink: () => window.nextLink },
+      });
+      window.nextLink = { href: "/plain", text: "plain", target: "_self" };
+      caretIn("here", 2);
+    });
+    await page.locator('[data-command="link"]').click();
+    const link = page.locator(".rt-editor a");
+    await expect(link).toHaveAttribute("href", "/plain");
+    await expect(link).not.toHaveAttribute("target", "_blank");
+    await expect(link).toHaveText("plain");
+    expect(await link.evaluate((node) => node.innerHTML)).toBe("plain");
+  });
+
+  test("whitespace-only replacement text is treated as absent", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({
+        html: '<p>Go <a href="https://a.test"><b>here</b></a> now</p>',
+        options: { requestLink: () => window.nextLink },
+      });
+      window.nextLink = { href: "/edited", text: "   " };
+      caretIn("here", 2);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator("#note")).toHaveValue('<p>Go <a href="/edited"><b>here</b></a> now</p>');
+  });
+
+  test("a structured empty href removes the link", async ({ page }) => {
+    await mountLinks(page);
+    await page.evaluate(() => {
+      window.nextLink = { href: "" };
+      caretIn("here", 2);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator(".rt-editor a")).toHaveCount(0);
+    await expect(page.locator(".rt-editor")).toHaveText("Go here now");
+  });
+
+  test("link requests receive the enriched context and cancellation signal", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      window.contexts = [];
+      mount({
+        html: '<p>Go <a href="https://a.test" target="_blank">here</a></p>',
+        options: {
+          requestLink: (context) => {
+            window.contexts.push(context);
+            return null;
+          },
+        },
+      });
+      caretIn("here", 2);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect.poll(() => page.evaluate(() => window.contexts.length)).toBe(1);
+    const context = await page.evaluate(() => ({
+      href: window.contexts[0].href,
+      text: window.contexts[0].text,
+      target: window.contexts[0].target,
+      canRemove: window.contexts[0].canRemove,
+      aborted: window.contexts[0].signal.aborted,
+    }));
+    expect(context).toEqual({
+      href: "https://a.test",
+      text: "here",
+      target: "_blank",
+      canRemove: true,
+      aborted: false,
+    });
+  });
+
+  test("content replacement aborts a pending custom link request", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({
+        html: "<p>Hello</p>",
+        options: {
+          requestLink: (context) => {
+            window.linkSignal = context.signal;
+            return new Promise(() => {});
+          },
+        },
+      });
+      caretIn("Hello", 2);
+    });
+    await page.locator('[data-command="link"]').click();
+    expect(await page.evaluate(() => window.linkSignal.aborted)).toBe(false);
+    await page.evaluate(() => rt.setHTML("<p>Replacement</p>"));
+    expect(await page.evaluate(() => window.linkSignal.aborted)).toBe(true);
+  });
+
+  test("undo and redo treat a structured link insertion as one edit", async ({ page }) => {
+    await mountLinks(page);
+    await page.evaluate(() => {
+      rt.setHTML("<p>Hello</p>");
+      window.nextLink = { href: "/undo", text: "link", target: "_blank" };
+      caretIn("Hello", 5);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator('[data-command="undo"]')).toBeEnabled();
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>Hello<a href="/undo" target="_blank" rel="noopener">link</a></p>',
+    );
+
+    await page.locator('[data-command="undo"]').click();
+    await expect(page.locator("#note")).toHaveValue("<p>Hello</p>");
+    await page.locator('[data-command="redo"]').click();
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>Hello<a href="/undo" target="_blank" rel="noopener">link</a></p>',
+    );
+  });
+
+  test("undo and redo treat a rich link attribute edit as one edit", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({
+        html: '<p>Go <a href="https://a.test"><b>here</b></a> now</p>',
+        options: { requestLink: () => window.nextLink, toolbar: "link || undo redo" },
+      });
+      window.nextLink = { href: "/edited", target: "_blank" };
+      caretIn("here", 2);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>Go <a href="/edited" target="_blank" rel="noopener"><b>here</b></a> now</p>',
+    );
+    await expect(page.locator('[data-command="undo"]')).toBeEnabled();
+
+    await page.locator('[data-command="undo"]').click();
+    await expect(page.locator("#note")).toHaveValue('<p>Go <a href="https://a.test"><b>here</b></a> now</p>');
+    await page.locator('[data-command="redo"]').click();
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>Go <a href="/edited" target="_blank" rel="noopener"><b>here</b></a> now</p>',
+    );
+  });
+
+  test("the default panel treats a selection extending outside a link as new link creation", async ({
+    page,
+  }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({ html: '<p><a href="/old" target="_blank" rel="noopener">old</a> tail</p>' });
+      const paragraph = rt.surface.querySelector("p");
+      const linkText = paragraph.querySelector("a").firstChild;
+      const tail = paragraph.lastChild;
+      const range = document.createRange();
+      range.setStart(linkText, 1);
+      range.setEnd(tail, 2);
+      rt.squire.setSelection(range);
+    });
+    await page.locator('[data-command="link"]').click();
+    const panel = page.locator(".rt-link-panel");
+    await expect(panel.locator("input").first()).toHaveValue("");
+    await expect(panel.getByRole("checkbox")).not.toBeChecked();
+    await panel.locator("input").first().fill("/new");
+    await panel.getByRole("button", { name: "Apply" }).click();
+    const link = page.locator('.rt-editor a[href="/new"]');
+    await expect(link).not.toHaveAttribute("target", /./);
+  });
+
+  test("the default panel does not flatten an untouched multiline selection", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({ html: "<p>First</p><p>Second</p>" });
+      const walker = document.createTreeWalker(rt.surface, NodeFilter.SHOW_TEXT);
+      const first = walker.nextNode();
+      const second = walker.nextNode();
+      const range = document.createRange();
+      range.setStart(first, 2);
+      range.setEnd(second, 3);
+      rt.squire.setSelection(range);
+    });
+    await page.locator('[data-command="link"]').click();
+    const panel = page.locator(".rt-link-panel");
+    await panel.locator("input").first().fill("/blocks");
+    await panel.getByRole("button", { name: "Apply" }).click();
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>Fi<a href="/blocks">rst</a></p><p><a href="/blocks">Sec</a>ond</p>',
+    );
+  });
+
+  test("the default panel edits a rich link without flattening unchanged text", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({ html: '<p>Go <a href="https://a.test" target="_blank"><b>here</b></a> now</p>' });
+      caretIn("here", 2);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.getByLabel("URL")).toHaveValue("https://a.test");
+    await expect(page.getByLabel("Text")).toHaveValue("here");
+    await expect(page.getByLabel("Open in new tab")).toBeChecked();
+    await page.getByLabel("URL").fill("/documents/report");
+    await page.getByRole("button", { name: "Apply" }).click();
+
+    const link = page.locator(".rt-editor a");
+    await expect(link).toHaveAttribute("href", "/documents/report");
+    await expect(link).toHaveAttribute("target", "_blank");
+    expect(await link.evaluate((node) => node.innerHTML)).toBe("<b>here</b>");
+  });
+
+  test("the default panel can replace text, remove the target and use localized labels", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({
+        html: '<p>Go <a href="https://a.test" target="_blank"><b>here</b></a> now</p>',
+        options: {
+          linkLabels: {
+            title: "Lien",
+            url: "Adresse",
+            text: "Texte",
+            newTab: "Nouvel onglet",
+            remove: "Supprimer",
+            cancel: "Annuler",
+            apply: "Appliquer",
+          },
+        },
+      });
+      caretIn("here", 2);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.getByRole("dialog", { name: "Lien" })).toBeVisible();
+    await page.getByLabel("Texte").fill("plain");
+    await page.getByLabel("Nouvel onglet").uncheck();
+    await page.getByRole("button", { name: "Appliquer" }).click();
+
+    const link = page.locator(".rt-editor a");
+    await expect(link).toHaveText("plain");
+    await expect(link).not.toHaveAttribute("target", "_blank");
+    expect(await link.evaluate((node) => node.innerHTML)).toBe("plain");
   });
 });
 

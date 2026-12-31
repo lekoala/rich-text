@@ -203,11 +203,58 @@ rendering untrusted content.
 platform gives no way to tell them apart, so they also move focus to the editor when it is the first invalid
 control. For a silent check (live validation while typing), read `textarea.validity.valid` instead.
 
-The default link editor is an anchored panel inside the component. It preserves the editor selection while its
-input is focused, supports Escape/outside dismissal, and applies asynchronously like any custom link UI. A
-`requestLink` override may return a Promise; its answer is applied to the selection it was asked for, and dropped
-if, meanwhile, the editor became readonly/disabled, its content was replaced (`setHTML`, `sync`, reset), another
-link request started or the targeted text was removed.
+## Link editing
+
+The default link editor is an anchored panel inside the component. It has URL and display-text fields, an
+“Open in new tab” checkbox, Apply/Cancel, and Remove only when an existing link can be removed. It preserves the
+editor selection while its inputs are focused, supports Enter submit and Escape/outside dismissal, and keeps the
+fast flow intact: select text, open the panel, paste a URL, press Enter. Visible panel labels accept partial
+`linkLabels` overrides; English and French dictionaries are exported as `linkLabels` from `./locales/en` and
+`./locales/fr`.
+
+A custom `requestLink` receives `{ href, text, target, canRemove, signal, richText }`. `target` is `"_blank"` or
+`"_self"` (no target), `canRemove` reports an existing link, and `signal` aborts when the request becomes stale.
+It may answer synchronously or with a Promise. Legacy answers remain valid: a non-empty string is the URL, an
+empty string removes the link, and `null`/`undefined` cancels. The structured answer is:
+
+```js
+{
+  href: "/documents/report",
+  text: "Read the report", // optional plain-text replacement
+  target: "_blank", // optional: "_blank" or "_self"
+}
+```
+
+An empty structured `href` removes the link, just like a legacy empty string. `text` semantics are deliberate:
+return it only when the user really changed the display text.
+
+| Context                       | `text` absent                     | `text` explicitly provided                |
+| ----------------------------- | --------------------------------- | ----------------------------------------- |
+| insertion without a selection | uses the URL as link text         | inserts that plain text                   |
+| insertion with a selection    | preserves the selected formatting | replaces the selection with plain text    |
+| editing an existing link      | preserves the link's rich content | replaces the link content with plain text |
+
+An empty `text` is treated as absent so a created link never becomes invisible. When `target` is absent, editing
+preserves the current target and creation uses no target; `"_self"` removes the target without serializing
+`target="_self"`. Only `_blank` is serialized as a target. The `rel` vocabulary is `noopener`, `noreferrer`,
+`nofollow`, `ugc` and `sponsored`; `_blank` always adds `noopener`, and `opener` is always removed. This target/rel
+policy applies equally to editing, initial HTML, paste/drop HTML, suggestion HTML and provider answers. Pasting a
+lone URL over selected text uses the same edit path; when that selection belongs to an existing link, the link is
+edited in place instead of losing its target/rel or inline formatting.
+
+Link creation deliberately delegates document structure to Squire. A selection spanning several inline formats can
+therefore be represented by adjacent anchors with the same `href` rather than one wrapper anchor. Explicit
+replacement text across block boundaries likewise follows Squire's insertion normalisation, which can merge the
+boundary paragraphs. These are accepted engine semantics: rich-text does not maintain a parallel segmentation and
+reconstruction engine. A new link whose selection intersects an atomic mention is rejected instead, because Squire's
+format walker does not know the mention's `contenteditable="false"` invariant; this reports `richtext:linkerror`
+with `detail.reason === "mention"` and leaves the mention intact. Editing an already-existing link in place remains
+supported.
+
+The answer is applied to the selection it was requested for, as one undoable edit, and dropped if meanwhile the
+editor became readonly/disabled, its content was replaced (`setHTML`, `sync`, reset), another link request
+started, the editor was disposed or the targeted content changed or was removed. A rejected or malformed answer reports
+`richtext:linkerror`; stale rejections are ignored.
 
 ## Toolbar
 
@@ -233,9 +280,9 @@ box.options = {
       content: () => Object.assign(document.createElement("i"), { className: "ti ti-link" }),
     },
   },
-  // Any async UI (e.g. an application-specific dialog) can replace the built-in panel;
-  // the answer still goes through isSafeHref.
-  requestLink: ({ href }) => openLinkDialog(href),
+  // Any async UI (e.g. an application-specific dialog or internal-page picker) can replace
+  // the built-in panel; the answer still goes through isSafeHref and target/rel normalization.
+  requestLink: ({ href, signal }) => openLinkDialog({ initialHref: href, signal }),
 };
 ```
 
@@ -442,7 +489,8 @@ declaratively and exposes the instance as `element.richText` (or `await element.
 | `toolbarLabel`           | `"Formatting"`    | Accessible name of the toolbar.                                                                                                                      |
 | `suggestionsLabel`       | `"Suggestions"`   | Accessible name of the suggestion popup.                                                                                                             |
 | `suggestions`            | `[]`              | Suggestion providers (`trigger`, `search`, `kind`, `getLabel`, `getId`, `renderItem`, `insert`, `minChars`, `mentionType`).                          |
-| `requestLink`            | built-in panel    | `({ href, text, richText }) => string \| null \| Promise<…>`; `""` removes the link.                                                                 |
+| `requestLink`            | built-in panel    | `(context) => string \| LinkRequestResult \| null \| Promise<…>`; empty `href` removes the link.                                                     |
+| `linkLabels`             | `{}`              | Partial visible/accessible label overrides for the built-in link panel; `linkLabels` dictionaries are exported by `./locales/en` and `./locales/fr`. |
 | `writingAssistantLabels` | `{}`              | Partial visible/accessible label overrides for the writing-assistant UI when `ai` is in the toolbar; dictionaries are available under `./locales/*`. |
 
 | Method            | Description                                                              |

@@ -2,12 +2,13 @@ import {
   DEFAULT_TOOLBAR,
   defineRichText,
   isSafeHref,
+  type LinkRequestResult,
   RichText,
   type RichTextElement,
   type RichTextOptions,
   type WritingAssistantLabels,
 } from "@lekoala/rich-text";
-import frenchAssistantLabels from "@lekoala/rich-text/locales/fr";
+import frenchAssistantLabels, { linkLabels as frenchLinkLabels } from "@lekoala/rich-text/locales/fr";
 
 const textarea = document.createElement("textarea");
 const options: RichTextOptions = {
@@ -21,7 +22,12 @@ const options: RichTextOptions = {
       getLabel: (item) => item.label,
     },
   ],
-  requestLink: async ({ href }) => (isSafeHref(href) ? href : null),
+  requestLink: async ({ href, target }) => ({
+    href: isSafeHref(href) && href ? href : "/documents/report",
+    text: "Read the report",
+    target: target === "_blank" ? "_self" : "_blank",
+  }),
+  linkLabels: frenchLinkLabels,
   writingAssistantLabels: frenchAssistantLabels,
 };
 const assistantLabels: WritingAssistantLabels = {
@@ -46,6 +52,10 @@ const assistantLabels: WritingAssistantLabels = {
   activationProgress: "Downloading… {percent}%",
 };
 void assistantLabels;
+const structuredLink: LinkRequestResult = { href: "/docs", text: "Docs", target: "_blank" };
+void structuredLink;
+const legacyLinkRequest: RichTextOptions["requestLink"] = async ({ href }) => href;
+void legacyLinkRequest;
 const editor = new RichText(textarea, options);
 editor.getMentions();
 editor.refresh().sync();

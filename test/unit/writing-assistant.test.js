@@ -28,4 +28,14 @@ describe("writing assistant locales", () => {
       }
     }
   });
+
+  test("English and French ship non-empty link labels", async () => {
+    for (const locale of ["en", "fr"]) {
+      const { linkLabels } = await import(`../../src/locales/${locale}.js`);
+      for (const value of Object.values(linkLabels)) {
+        expect(typeof value).toBe("string");
+        expect(value.trim()).not.toBe("");
+      }
+    }
+  });
 });

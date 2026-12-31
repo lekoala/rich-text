@@ -1,5 +1,5 @@
 import DOMPurify from "dompurify";
-import { isSafeHref } from "./helpers.js";
+import { isSafeHref, normalizeLinkRel, normalizeLinkTarget } from "./helpers.js";
 
 /*
  * Internal module: the policy is the component's contract, not a public API. It is intentionally not
@@ -7,7 +7,15 @@ import { isSafeHref } from "./helpers.js";
  */
 
 const ALLOWED_TAGS = ["p", "br", "b", "strong", "i", "em", "ul", "ol", "li", "blockquote", "a", "span"];
-const ALLOWED_ATTRIBUTES = ["href", "title", "data-rt-mention", "data-id", "contenteditable"];
+const ALLOWED_ATTRIBUTES = [
+  "href",
+  "target",
+  "rel",
+  "title",
+  "data-rt-mention",
+  "data-id",
+  "contenteditable",
+];
 
 /** Attributes that only carry meaning on a structured mention span. */
 const MENTION_ATTRIBUTES = ["data-rt-mention", "data-id", "contenteditable"];
@@ -216,12 +224,20 @@ function wrapChildren(element, tag) {
  */
 export function sanitizeToDOMFragment(html, editor) {
   const doc = editor.getRoot().ownerDocument;
-  const loose = /** @type {HTMLElement} */ (DOMPurify.sanitize(html, { RETURN_DOM: true }));
+  const loose = /** @type {HTMLElement} */ (
+    DOMPurify.sanitize(html, {
+      ADD_ATTR: ["target", "rel"],
+      ADD_URI_SAFE_ATTR: ["target"],
+      RETURN_DOM: true,
+    })
+  );
   normalizeMarkup(loose);
   const sanitized = /** @type {DocumentFragment} */ (
     DOMPurify.sanitize(loose.innerHTML, {
       ALLOWED_TAGS,
       ALLOWED_ATTR: ALLOWED_ATTRIBUTES,
+      // DOMPurify treats non-standard value syntax as URI-like; `_blank` is safe because it is normalized below.
+      ADD_URI_SAFE_ATTR: ["target"],
       ALLOW_DATA_ATTR: false,
       RETURN_DOM_FRAGMENT: true,
     })
@@ -252,7 +268,23 @@ export function sanitizeToDOMFragment(html, editor) {
   }
 
   for (const link of [...fragment.querySelectorAll("a")]) {
-    if (!isSafeHref(link.getAttribute("href") ?? "")) link.replaceWith(...link.childNodes);
+    if (!isSafeHref(link.getAttribute("href") ?? "")) {
+      link.replaceWith(...link.childNodes);
+      continue;
+    }
+    const target = normalizeLinkTarget(link.getAttribute("target"));
+    if (target) link.setAttribute("target", target);
+    else link.removeAttribute("target");
+    const rel = normalizeLinkRel(link.getAttribute("rel"), target);
+    if (rel) link.setAttribute("rel", rel);
+    else link.removeAttribute("rel");
+  }
+
+  for (const element of fragment.querySelectorAll("[target], [rel]")) {
+    if (element.localName !== "a") {
+      element.removeAttribute("target");
+      element.removeAttribute("rel");
+    }
   }
 
   return fragment;

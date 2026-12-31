@@ -79,7 +79,7 @@
       <form id="note-form" class="field" novalidate>
         <label for="note">Note</label>
         <rich-text id="note-editor">
-          <textarea id="note" name="note" rows="8" required placeholder="Write a note…" aria-describedby="note-help note-error"><p>Kick-off went well. Next review with <span data-rt-mention="user" data-id="u1" contenteditable="false">@Alice Martin</span>.</p></textarea>
+          <textarea id="note" name="note" rows="8" required placeholder="Write a note…" aria-describedby="note-help note-error"><p>Kick-off went well. Next review with <span data-rt-mention="user" data-id="u1" contenteditable="false">@Alice Martin</span>. See the <a href="https://example.com/review" target="_blank" rel="noopener">review notes</a>.</p></textarea>
         </rich-text>
         <p class="field-help" id="note-help">Required. Bold, italic, lists, links and quotes only.</p>
         <p class="field-error" id="note-error" hidden>Write something before submitting.</p>
@@ -112,7 +112,8 @@
         <p class="muted">
           <code>toolbar</code> takes commands in order; <code>|</code> starts a group and <code>||</code> pushes
           the following groups to the inline end. The <code>buttons</code> and <code>toolbarLabel</code> options
-          localise labels or swap the glyphs for icons (Nodes, never HTML strings).
+          localise labels or swap the glyphs for icons (Nodes, never HTML strings). The French example also uses
+          the localized built-in link panel.
         </p>
       </div>
       <div class="grid">
@@ -167,6 +168,7 @@
 
   <script type="module">
     import { defineRichText } from "../src/index.js";
+    import { linkLabels as frenchLinkLabels } from "../src/locales/fr.js";
     import { createProviders } from "./demo-data.js";
 
     const log = document.querySelector("#note-log");
@@ -202,7 +204,7 @@
         undo: { label: "Annuler" },
         redo: { label: "Rétablir" },
       },
-      requestLink: ({ href }) => window.prompt("Adresse du lien", href || "https://"),
+      linkLabels: frenchLinkLabels,
     };
 
     defineRichText();

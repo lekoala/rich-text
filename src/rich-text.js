@@ -5,10 +5,17 @@ import {
   isSafeHref,
   matchSuggestionText,
   mentionFromElement,
+  normalizeLinkTarget,
   normalizeToolbar,
   toolbarSections,
 } from "./helpers.js";
 import { createToolbarIcon } from "./icons.js";
+import {
+  applyLinkEdit,
+  editedLinkForRange,
+  linkTargetFingerprint,
+  selectionIncludesMention,
+} from "./link-edit.js";
 import { LinkPanel } from "./link-panel.js";
 import { AnchoredPanel } from "./panel.js";
 import { sanitizeToDOMFragment } from "./sanitize.js";
@@ -54,6 +61,21 @@ import { sanitizeToDOMFragment } from "./sanitize.js";
  * @property {string | (() => Node)} [content] Visible content: a string is rendered as text; a function
  *   returns a Node (e.g. an icon).
  *
+ * @typedef {Object} LinkRequestContext
+ * @property {string} href Current link URL, or an empty string when creating a link.
+ * @property {string} text Current link text or selected text.
+ * @property {"_self" | "_blank"} target Current link target (`_self` means no target).
+ * @property {boolean} canRemove Whether an existing link can be removed.
+ * @property {AbortSignal} signal Aborted when the request becomes stale.
+ * @property {RichText} richText
+ *
+ * @typedef {Object} LinkRequestResult
+ * @property {string} href URL to apply. An empty string removes the link.
+ * @property {string} [text] Replacement plain text. Omit it to preserve rich text or use the URL as text.
+ * @property {"_self" | "_blank"} [target] `_self` removes the target; omit it to preserve an edited target.
+ *
+ * @typedef {string | LinkRequestResult | null | undefined} LinkRequestAnswer
+ *
  * @typedef {Object} RichTextOptions
  * @property {string[] | string} [toolbar] Commands in order; `|` separates groups and `||` moves
  *   the following groups to the inline end.
@@ -61,7 +83,9 @@ import { sanitizeToDOMFragment } from "./sanitize.js";
  * @property {string} [toolbarLabel] Accessible name of the toolbar. Defaults to "Formatting".
  * @property {string} [suggestionsLabel] Accessible name of the suggestion popup. Defaults to "Suggestions".
  * @property {SuggestionProvider[]} [suggestions]
- * @property {(context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>} [requestLink]
+ * @property {(context: LinkRequestContext) => LinkRequestAnswer | Promise<LinkRequestAnswer>} [requestLink]
+ * @property {Partial<import("./link-panel.js").LinkLabels>} [linkLabels]
+ *   Visible and accessible link-panel labels.
  * @property {Partial<import("./writing-assistant.js").WritingAssistantLabels>} [writingAssistantLabels]
  *   Visible and accessible writing-assistant labels.
  */
@@ -145,7 +169,8 @@ export class RichText {
      * toolbarLabel: string,
      * suggestionsLabel: string,
      * suggestions: SuggestionProvider[],
-     * requestLink: (context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>,
+     * requestLink: (context: LinkRequestContext) => LinkRequestAnswer | Promise<LinkRequestAnswer>,
+     * linkLabels: Partial<import("./link-panel.js").LinkLabels>,
      * writingAssistantLabels: Partial<import("./writing-assistant.js").WritingAssistantLabels>,
      * }} */
     this.options = {
@@ -155,6 +180,7 @@ export class RichText {
       suggestionsLabel: options.suggestionsLabel ?? "Suggestions",
       suggestions: options.suggestions ?? [],
       requestLink: options.requestLink ?? defaultLinkRequest,
+      linkLabels: options.linkLabels ?? {},
       writingAssistantLabels: options.writingAssistantLabels ?? {},
     };
 
@@ -166,6 +192,8 @@ export class RichText {
     /** @type {HTMLFormElement | null} */
     this._form = null;
     this._linkRequest = 0;
+    /** @type {AbortController | null} */
+    this._linkRequestController = null;
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     this._resetTimer = undefined;
     this._resetPending = false;
@@ -326,6 +354,7 @@ export class RichText {
     this._suggestionAbort?.abort();
     this._stopSuggestionAutoUpdate?.();
     this.#assistant?.dispose();
+    this._cancelLinkRequest();
     this.linkPanel?.destroy();
     this._controller.abort();
     this._contextController?.abort();
@@ -435,6 +464,9 @@ export class RichText {
     if (this._settingEditor) return;
     switch (event.type) {
       case "input": {
+        // Live ranges track structural survival, not content equality: any edit made while a provider is
+        // answering invalidates that link request rather than overwriting the user's intermediate edit.
+        if (this._linkRequestController) this._cancelLinkRequest();
         const before = this.source.value;
         this._syncFromEditor(true);
         if (this.source.value !== before) this.#assistant?.invalidate();
@@ -854,45 +886,81 @@ export class RichText {
 
   _cancelLinkRequest() {
     this._linkRequest += 1;
+    this._linkRequestController?.abort();
+    this._linkRequestController = null;
     this.linkPanel?.cancel();
   }
 
   _ensureLinkPanel() {
-    if (!this.linkPanel) this.linkPanel = new LinkPanel(this.shell);
+    if (!this.linkPanel) this.linkPanel = new LinkPanel(this.shell, this.options.linkLabels);
   }
 
   /**
    * Default asynchronous link UI. The answer still goes through the same stale-request and href policy as a
    * custom `requestLink` integration.
-   * @param {string} href
-   * @returns {Promise<string | null>}
+   * @param {LinkRequestContext} context
+   * @returns {Promise<LinkRequestResult | null>}
    */
-  _requestLinkWithPanel(href) {
+  _requestLinkWithPanel(context) {
     const button = this.toolbar.querySelector('[data-command="link"]');
     if (!(button instanceof HTMLButtonElement)) return Promise.resolve(null);
     this.#assistant?.closeOverlays();
     this._closeSuggestions();
     this._ensureLinkPanel();
     return /** @type {LinkPanel} */ (this.linkPanel).request(button, {
-      href,
-      canRemove: Boolean(href),
+      href: context.href,
+      text: context.text,
+      target: context.target,
+      canRemove: context.canRemove,
     });
   }
 
   async _toggleLink() {
     const editor = this.squire;
+    this._selectWholeMentions();
     // A live range: it follows edits around it, and its containers change if its own nodes are removed.
     const range = editor.getSelection().cloneRange();
     const { startContainer, endContainer } = range;
     const node = startContainer instanceof Element ? startContainer : startContainer.parentElement;
     const link = node?.closest("a") ?? null;
-    const href = link?.getAttribute("href") ?? "";
-    const text = editor.getSelectedText();
+    const editedLink = editedLinkForRange(range);
+    const href = editedLink?.getAttribute("href") ?? "";
+    const target = normalizeLinkTarget(editedLink?.getAttribute("target"));
+    const text = editedLink ? (editedLink.textContent ?? "") : editor.getSelectedText();
+    const fingerprint = linkTargetFingerprint(range, editedLink);
+
+    this._linkRequestController?.abort();
+    const controller = new AbortController();
+    this._linkRequestController = controller;
     const request = ++this._linkRequest;
     this.linkPanel?.cancel();
+
+    /** @type {LinkRequestAnswer} */
+    let answer;
+    try {
+      answer = await this.options.requestLink({
+        href,
+        text,
+        target: target || "_self",
+        canRemove: Boolean(editedLink),
+        signal: controller.signal,
+        richText: this,
+      });
+    } catch (error) {
+      if (!this._disposed && request === this._linkRequest && this.editable) {
+        this.source.dispatchEvent(
+          new CustomEvent("richtext:linkerror", { bubbles: true, detail: { error } }),
+        );
+      }
+      return;
+    } finally {
+      if (this._linkRequestController === controller) this._linkRequestController = null;
+    }
+
+    /** @type {LinkRequestResult | null} */
     let next;
     try {
-      next = await this.options.requestLink({ href, text, richText: this });
+      next = normalizeLinkAnswer(answer);
     } catch (error) {
       if (!this._disposed && request === this._linkRequest && this.editable) {
         this.source.dispatchEvent(
@@ -904,33 +972,47 @@ export class RichText {
 
     // The answer applies to the selection it was asked for, or not at all: it is dropped after dispose, a
     // newer request, a content replacement (setHTML/sync/reset), a readonly/disabled switch, or an edit
-    // that removed the targeted nodes.
+    // that removed or changed the targeted content.
     if (next == null || this._disposed || request !== this._linkRequest || !this.editable) return;
     if (range.startContainer !== startContainer || range.endContainer !== endContainer) return;
     if (!this.surface.contains(startContainer) || !this.surface.contains(endContainer)) return;
+    if (link && (!link.isConnected || !this.surface.contains(link))) return;
+    if (linkTargetFingerprint(range, editedLink) !== fingerprint) return;
 
     editor.focus();
     editor.setSelection(range);
-    const value = next.trim();
+    const value = next.href;
     if (value && !isSafeHref(value)) {
       this.source.dispatchEvent(
         new CustomEvent("richtext:linkerror", {
           bubbles: true,
-          detail: { href: next },
+          detail: { href: value },
         }),
       );
       return;
     }
 
-    // Squire's link commands act on the selection: from a bare caret inside a link, makeLink would insert
-    // the URL as new text and removeLink would do nothing. Edit the whole existing link instead.
-    if (link?.isConnected && this.surface.contains(link) && range.collapsed) {
-      const whole = this.source.ownerDocument.createRange();
-      whole.selectNodeContents(link);
-      editor.setSelection(whole);
+    if (!value) {
+      // Squire's removeLink acts on the selection: from a bare caret inside a link it would do nothing.
+      if (editedLink && range.collapsed) {
+        const whole = this.source.ownerDocument.createRange();
+        whole.selectNodeContents(editedLink);
+        editor.setSelection(whole);
+      }
+      editor.removeLink();
+      return;
     }
-    if (value) editor.makeLink(value);
-    else editor.removeLink();
+
+    if (!editedLink && selectionIncludesMention(range)) {
+      this.source.dispatchEvent(
+        new CustomEvent("richtext:linkerror", {
+          bubbles: true,
+          detail: { reason: "mention", href: value },
+        }),
+      );
+      return;
+    }
+    applyLinkEdit(editor, next, range, this.surface, editedLink);
   }
 
   _updateToolbarState() {
@@ -1233,9 +1315,20 @@ export class RichText {
         : `http://${match[1]}`
       : `mailto:${match[0]}`;
     if (!isSafeHref(href)) return;
+    if (!editedLinkForRange(range) && selectionIncludesMention(range)) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.source.dispatchEvent(
+        new CustomEvent("richtext:linkerror", {
+          bubbles: true,
+          detail: { reason: "mention", href },
+        }),
+      );
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
-    this.squire.makeLink(href);
+    applyLinkEdit(this.squire, { href }, range, this.surface, editedLinkForRange(range));
   }
 
   /** Grow a non-collapsed selection so that it never starts or ends inside a mention. */
@@ -1527,9 +1620,36 @@ export class RichText {
   }
 }
 
-/** @param {{ href: string, richText: RichText }} context */
-function defaultLinkRequest({ href, richText }) {
-  return richText._requestLinkWithPanel(href);
+/** @param {LinkRequestContext} context */
+function defaultLinkRequest(context) {
+  return context.richText._requestLinkWithPanel(context);
+}
+
+/**
+ * Normalize legacy string answers and structured results to one internal shape.
+ * @param {LinkRequestAnswer} answer
+ * @returns {LinkRequestResult | null}
+ */
+function normalizeLinkAnswer(answer) {
+  if (answer == null) return null;
+  if (typeof answer === "string") return { href: answer.trim() };
+  if (typeof answer !== "object") throw new TypeError("A link answer must be a string, an object or null.");
+  if (typeof answer.href !== "string") throw new TypeError("A link result requires a string href.");
+
+  /** @type {LinkRequestResult} */
+  const result = { href: answer.href.trim() };
+  if (answer.text != null) {
+    if (typeof answer.text !== "string") throw new TypeError("A link result text must be a string.");
+    // Empty or invisible display text is treated as absent so link creation can fall back to the URL.
+    if (answer.text.trim()) result.text = answer.text;
+  }
+  if (answer.target != null) {
+    if (answer.target !== "_self" && answer.target !== "_blank") {
+      throw new TypeError('A link result target must be "_self" or "_blank".');
+    }
+    result.target = answer.target;
+  }
+  return result;
 }
 
 /** @param {SuggestionProvider} provider @param {any} item @returns {string} */

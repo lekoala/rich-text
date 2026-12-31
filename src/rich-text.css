@@ -278,12 +278,21 @@ rich-text {
 }
 
 .rt-panel-form {
+  display: grid;
+  gap: 0.625rem;
   margin: 0;
 }
 
 .rt-panel-field {
   display: grid;
   gap: 0.375rem;
+}
+
+.rt-panel-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875em;
 }
 
 .rt-panel-label {
