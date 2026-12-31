@@ -11,6 +11,7 @@
       },
       "devDependencies": {
         "@biomejs/biome": "^2.6.12",
+        "@lekoala/combobox": "0.10.0",
         "@playwright/test": "1.66.1",
         "typescript": "^7.1.2",
       },
@@ -38,6 +39,8 @@
     "@biomejs/cli-win32-arm64": ["@biomejs/cli-win32-arm64@2.6.12", "", { "os": "win32", "cpu": "arm64" }, "sha512-1vENcqyuHk6T7BhHofv5WwEjqJe4l2GFYEsSuWdLPqeliWMuS4/DLJ7tE759KlVukKcX9W1+u22Wngfr/7w5lQ=="],
 
     "@biomejs/cli-win32-x64": ["@biomejs/cli-win32-x64@2.6.12", "", { "os": "win32", "cpu": "x64" }, "sha512-qhKrlRlhBo0gnkcWEgewBMBnq9Czv79vZvywR6PtVPO72KLdLF5pjsL+tOSSxXeCtHCCjObsEg+RLjF3L33sNw=="],
+
+    "@lekoala/combobox": ["@lekoala/combobox@0.10.0", "", { "dependencies": { "@lekoala/floating": "^0.3.1" } }, "sha512-L8f5D4HIFgk6PGxOPmH9fZkTyaFmSJ0pFWwYVTnaxrkWI5r/znD7Fiar4q5bQ8pY9s4Wqh5ebLPp1ZafiVIZzQ=="],
 
     "@lekoala/floating": ["@lekoala/floating@0.3.1", "", {}, "sha512-Ec1Ba5Xy0zLOy3S2uhtrJv7mmdvSK8tlLwy279qOQScZXMFT2EnhIuQpdMRX+tzB8ZLglOoEZix4mzq1zo8uNA=="],
 

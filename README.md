@@ -256,6 +256,63 @@ editor became readonly/disabled, its content was replaced (`setHTML`, `sync`, re
 started, the editor was disposed or the targeted content changed or was removed. A rejected or malformed answer reports
 `richtext:linkerror`; stale rejections are ignored.
 
+### Link source pickers
+
+Use `renderLinkPicker` when an application needs a source picker (for example an internal-page search) without
+rewriting the whole link panel. The renderer is called once for each panel opening with an empty container inside
+the panel, the current `href`, a `select` callback and an `AbortSignal` tied to that opening.
+It may return a handle with `cleanup()` and, when the picker creates a top-layer surface outside that container, a
+`contains(target)` predicate. Closing the panel for any reason aborts the signal, runs the cleanup and empties the
+container.
+
+```js
+renderLinkPicker({ container, href, select, signal }) {
+  // Render application UI in container. It fills the panel fields; rich-text still owns
+  // display text, target, validation, cancellation, focus, application and undo.
+  select({ href: "/docs", text: "Documentation" });
+
+  return {
+    cleanup() {
+      // Dispose application widgets. `signal` is already aborted at this point.
+    },
+    contains(target) {
+      // Return true for picker UI generated outside `container`, such as a suggestions popover.
+      return false;
+    },
+  };
+}
+```
+
+`select` only writes the panel fields; it does not apply the link. Direct URL entry remains available. A picker
+selection after the opening has ended is ignored. This seam is deliberately narrow and provider-agnostic: it is
+not a plugin registry, and rich-text remains ignorant of any combobox, media library or CMS API. It belongs to the
+built-in panel; a custom `requestLink` replaces that panel and therefore owns picker composition itself.
+
+#### Recipe: internal links with combobox
+
+`demo/combobox-links.html` is the complete runnable recipe. `@lekoala/combobox` is only a devDependency/demo asset:
+rich-text does not depend on it, know about it or reimplement its filtering, keyboard navigation, transient remote
+results or abort handling. The essential remote-source variant is:
+
+```js
+box.configure({
+  minChars: 1,
+  async load(query, { signal }) {
+    const response = await fetch(`/api/pages?q=${encodeURIComponent(query)}`, { signal });
+    if (!response.ok) throw new Error("Page search failed");
+    // CMS shape { href, label } -> canonical combobox shape { value, label }.
+    return (await response.json()).map((page) => ({ value: page.href, label: page.label }));
+  },
+});
+
+source.addEventListener("combobox:select", (event) => {
+  select({ href: event.detail.item.value, text: event.detail.item.label });
+});
+```
+
+The same `signal` is passed to `fetch`, so a newer search, closing the picker or disposing the panel cannot fill
+stale results. The URL input remains free-form: picking a CMS page is an enrichment, never a requirement.
+
 ## Toolbar
 
 `toolbar` lists commands in order; `|` starts a group (`role="group"`, rendered as `.rt-group`). `||`
@@ -491,6 +548,7 @@ declaratively and exposes the instance as `element.richText` (or `await element.
 | `suggestions`            | `[]`              | Suggestion providers (`trigger`, `search`, `kind`, `getLabel`, `getId`, `renderItem`, `insert`, `minChars`, `mentionType`).                          |
 | `requestLink`            | built-in panel    | `(context) => string \| LinkRequestResult \| null \| Promise<…>`; empty `href` removes the link.                                                     |
 | `linkLabels`             | `{}`              | Partial visible/accessible label overrides for the built-in link panel; `linkLabels` dictionaries are exported by `./locales/en` and `./locales/fr`. |
+| `renderLinkPicker`       | `null`            | `(context) => void \| { cleanup?, contains? }`; renders a source picker inside the built-in link panel for one opening.                              |
 | `writingAssistantLabels` | `{}`              | Partial visible/accessible label overrides for the writing-assistant UI when `ai` is in the toolbar; dictionaries are available under `./locales/*`. |
 
 | Method            | Description                                                              |
@@ -539,6 +597,8 @@ Locally, run `bun run dev`, then open `http://127.0.0.1:4174/`:
 - `demo/index.html` — generic: no CSS framework, async mentions, slash snippets, value/mentions/events inspector,
   toolbar configuration, localisation, native form states;
 - `demo/actual.html` — the same component inside Actual CSS: theme picker, bridge, composer, states;
+- `demo/combobox-links.html` — internal-link search in the standard link panel with `@lekoala/combobox` (run
+  `bun run sync` first so `demo/vendor/` assets exist);
 - [`demo/writing-assistant.html`](https://lekoala.github.io/rich-text/demo/writing-assistant.html) — isolated writing
   assistant with French sample text and model availability (uses the standalone bundle; run
   `bun run sync` after source changes).

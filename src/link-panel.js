@@ -26,9 +26,9 @@ const DEFAULT_LABELS = {
 export class LinkPanel {
   /**
    * @param {HTMLElement} parent
-   * @param {Partial<LinkLabels>} [labels]
+   * @param {{ labels?: Partial<LinkLabels>, renderPicker?: import("./rich-text.js").LinkPickerRenderer | null }} [options]
    */
-  constructor(parent, labels = {}) {
+  constructor(parent, { labels = {}, renderPicker = null } = {}) {
     const doc = parent.ownerDocument;
     const text = { ...DEFAULT_LABELS };
     for (const key of /** @type {(keyof LinkLabels)[]} */ (Object.keys(DEFAULT_LABELS))) {
@@ -41,7 +41,9 @@ export class LinkPanel {
       parent,
       className: "rt-panel rt-link-panel",
       label: text.title,
+      containsAdditional: (target) => this._pickerContains?.(target) ?? false,
       onClose: (reason) => {
+        this._closePicker();
         if (reason !== "submit") this._settle(null);
       },
     });
@@ -67,6 +69,10 @@ export class LinkPanel {
     this.input.placeholder = "https://";
     this.input.dataset.panelInitialFocus = "";
     urlField.append(urlLabel, this.input);
+
+    this.pickerContainer = doc.createElement("div");
+    this.pickerContainer.className = "rt-panel-picker";
+    this.pickerContainer.hidden = true;
 
     const textField = doc.createElement("label");
     textField.className = "rt-panel-field";
@@ -100,12 +106,19 @@ export class LinkPanel {
     apply.className = "rt-panel-primary";
     apply.textContent = text.apply;
     actions.append(this.removeButton, cancel, apply);
-    this.form.append(urlField, textField, targetField, actions);
+    this.form.append(urlField, this.pickerContainer, textField, targetField, actions);
     this.panel.element.append(title, this.form);
 
     /** @type {((value: import("./rich-text.js").LinkRequestResult | null) => void) | null} */
     this._resolve = null;
     this._initialText = "";
+    this._renderPicker = renderPicker;
+    /** @type {AbortController | null} */
+    this._pickerController = null;
+    /** @type {(() => void) | null} */
+    this._pickerCleanup = null;
+    /** @type {((target: Node) => boolean) | null} */
+    this._pickerContains = null;
 
     apply.addEventListener("click", () => this._apply());
     for (const input of [this.input, this.textInput]) {
@@ -132,6 +145,7 @@ export class LinkPanel {
   request(anchor, { href, text, target, canRemove }) {
     this.panel.close("reopen", false);
     this._settle(null);
+    this._closePicker();
     this.input.value = href;
     this.textInput.value = text;
     // Text inputs normalize away line breaks; compare against the value actually displayed so an untouched
@@ -142,6 +156,7 @@ export class LinkPanel {
     const answer = new Promise((resolve) => {
       this._resolve = resolve;
     });
+    if (this._renderPicker) this._openPicker(href);
     this.panel.open(anchor);
     this.input.select();
     return answer;
@@ -155,6 +170,54 @@ export class LinkPanel {
   destroy() {
     this._settle(null);
     this.panel.destroy();
+  }
+
+  /** @param {string} href */
+  _openPicker(href) {
+    this._pickerController = new AbortController();
+    const signal = this._pickerController.signal;
+    this.pickerContainer.hidden = false;
+    try {
+      const handle = this._renderPicker?.({
+        container: this.pickerContainer,
+        href,
+        signal,
+        select: (selection) => {
+          if (!signal.aborted) this._selectPickerValue(selection);
+        },
+      });
+      this._pickerCleanup = handle?.cleanup ?? null;
+      this._pickerContains = handle?.contains ?? null;
+    } catch (error) {
+      this._closePicker();
+      throw error;
+    }
+  }
+
+  /** @param {import("./rich-text.js").LinkPickerSelection} selection */
+  _selectPickerValue(selection) {
+    if (!selection || typeof selection.href !== "string") {
+      throw new TypeError("A link picker selection requires a string href.");
+    }
+    this.input.value = selection.href;
+    if (selection.text == null) return;
+    if (typeof selection.text !== "string")
+      throw new TypeError("A link picker selection text must be a string.");
+    this.textInput.value = selection.text;
+  }
+
+  _closePicker() {
+    const cleanup = this._pickerCleanup;
+    this._pickerCleanup = null;
+    this._pickerContains = null;
+    this._pickerController?.abort();
+    this._pickerController = null;
+    try {
+      cleanup?.();
+    } finally {
+      this.pickerContainer.replaceChildren();
+      this.pickerContainer.hidden = true;
+    }
   }
 
   _apply() {

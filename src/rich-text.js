@@ -61,6 +61,23 @@ import { sanitizeToDOMFragment } from "./sanitize.js";
  * @property {string | (() => Node)} [content] Visible content: a string is rendered as text; a function
  *   returns a Node (e.g. an icon).
  *
+ * @typedef {Object} LinkPickerSelection
+ * @property {string} href URL selected by the picker.
+ * @property {string} [text] Optional display text written to the panel.
+ *
+ * @typedef {Object} LinkPickerContext
+ * @property {HTMLElement} container Empty container inside the link panel. It is emptied after every close.
+ * @property {string} href URL currently being edited, or an empty string when creating a link.
+ * @property {AbortSignal} signal Aborted when the panel opening ends.
+ * @property {(selection: LinkPickerSelection) => void} select Write a picker selection to the panel fields.
+ *
+ * @typedef {Object} LinkPickerHandle
+ * @property {() => void} [cleanup] Dispose picker widgets when the opening ends.
+ * @property {(target: Node) => boolean} [contains] Whether a document target belongs to picker UI generated
+ *   outside `container` (for example a top-layer suggestions popover).
+ *
+ * @typedef {(context: LinkPickerContext) => void | LinkPickerHandle} LinkPickerRenderer
+ *
  * @typedef {Object} LinkRequestContext
  * @property {string} href Current link URL, or an empty string when creating a link.
  * @property {string} text Current link text or selected text.
@@ -86,6 +103,8 @@ import { sanitizeToDOMFragment } from "./sanitize.js";
  * @property {(context: LinkRequestContext) => LinkRequestAnswer | Promise<LinkRequestAnswer>} [requestLink]
  * @property {Partial<import("./link-panel.js").LinkLabels>} [linkLabels]
  *   Visible and accessible link-panel labels.
+ * @property {LinkPickerRenderer} [renderLinkPicker]
+ *   Optional source picker rendered inside the built-in link panel.
  * @property {Partial<import("./writing-assistant.js").WritingAssistantLabels>} [writingAssistantLabels]
  *   Visible and accessible writing-assistant labels.
  */
@@ -171,6 +190,7 @@ export class RichText {
      * suggestions: SuggestionProvider[],
      * requestLink: (context: LinkRequestContext) => LinkRequestAnswer | Promise<LinkRequestAnswer>,
      * linkLabels: Partial<import("./link-panel.js").LinkLabels>,
+     * renderLinkPicker: LinkPickerRenderer | null,
      * writingAssistantLabels: Partial<import("./writing-assistant.js").WritingAssistantLabels>,
      * }} */
     this.options = {
@@ -181,6 +201,7 @@ export class RichText {
       suggestions: options.suggestions ?? [],
       requestLink: options.requestLink ?? defaultLinkRequest,
       linkLabels: options.linkLabels ?? {},
+      renderLinkPicker: options.renderLinkPicker ?? null,
       writingAssistantLabels: options.writingAssistantLabels ?? {},
     };
 
@@ -892,7 +913,12 @@ export class RichText {
   }
 
   _ensureLinkPanel() {
-    if (!this.linkPanel) this.linkPanel = new LinkPanel(this.shell, this.options.linkLabels);
+    if (!this.linkPanel) {
+      this.linkPanel = new LinkPanel(this.shell, {
+        labels: this.options.linkLabels,
+        renderPicker: this.options.renderLinkPicker,
+      });
+    }
   }
 
   /**
