@@ -1697,8 +1697,8 @@ function normalizeLinkAnswer(answer) {
   const result = { href: answer.href.trim() };
   if (answer.text != null) {
     if (typeof answer.text !== "string") throw new TypeError("A link result text must be a string.");
-    // An empty display text is treated as absent so link creation can fall back to the URL.
-    if (answer.text) result.text = answer.text;
+    // Empty or invisible display text is treated as absent so link creation can fall back to the URL.
+    if (answer.text.trim()) result.text = answer.text;
   }
   if (answer.target != null) {
     if (answer.target !== "_self" && answer.target !== "_blank") {

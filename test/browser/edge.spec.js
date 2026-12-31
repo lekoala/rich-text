@@ -844,6 +844,20 @@ test.describe("links", () => {
     expect(await link.evaluate((node) => node.innerHTML)).toBe("plain");
   });
 
+  test("whitespace-only replacement text is treated as absent", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({
+        html: '<p>Go <a href="https://a.test"><b>here</b></a> now</p>',
+        options: { requestLink: () => window.nextLink },
+      });
+      window.nextLink = { href: "/edited", text: "   " };
+      caretIn("here", 2);
+    });
+    await page.locator('[data-command="link"]').click();
+    await expect(page.locator("#note")).toHaveValue('<p>Go <a href="/edited"><b>here</b></a> now</p>');
+  });
+
   test("a structured empty href removes the link", async ({ page }) => {
     await mountLinks(page);
     await page.evaluate(() => {
