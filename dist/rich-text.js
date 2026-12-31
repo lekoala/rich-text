@@ -7510,8 +7510,15 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       const href = match[1] ? /^https?:/i.test(match[1]) ? match[1] : `http://${match[1]}` : `mailto:${match[0]}`;
       if (!isSafeHref(href))
         return;
-      if (!editedLinkForRange(range) && selectionIncludesMention(range))
+      if (!editedLinkForRange(range) && selectionIncludesMention(range)) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.source.dispatchEvent(new CustomEvent("richtext:linkerror", {
+          bubbles: true,
+          detail: { reason: "mention", href }
+        }));
         return;
+      }
       event.preventDefault();
       event.stopPropagation();
       applyLinkEdit(this.squire, { href }, range, this.surface, editedLinkForRange(range));
