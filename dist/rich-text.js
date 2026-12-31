@@ -406,10 +406,12 @@
       label,
       role = "dialog",
       placement = "bottom-end",
-      onClose
+      onClose,
+      containsAdditional = undefined
     }) {
       this.document = doc;
       this.onClose = onClose;
+      this.containsAdditional = containsAdditional;
       this.placement = placement;
       this.element = doc.createElement("div");
       this.element.className = className;
@@ -496,12 +498,14 @@
         return;
       if (this.element.contains(target))
         return;
+      if (this.containsAdditional?.(target))
+        return;
       if (this._anchor?.contains(target))
         return;
       this.close("outside", false);
     }
     _onKeydown(event) {
-      if (event.key !== "Escape")
+      if (event.key !== "Escape" || event.defaultPrevented)
         return;
       event.preventDefault();
       event.stopPropagation();
@@ -3721,7 +3725,7 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
   };
 
   class LinkPanel {
-    constructor(parent, labels = {}) {
+    constructor(parent, { labels = {}, renderPicker = null } = {}) {
       const doc = parent.ownerDocument;
       const text = { ...DEFAULT_LABELS };
       for (const key of Object.keys(DEFAULT_LABELS)) {
@@ -3734,7 +3738,9 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
         parent,
         className: "rt-panel rt-link-panel",
         label: text.title,
+        containsAdditional: (target) => this._pickerContains?.(target) ?? false,
         onClose: (reason) => {
+          this._closePicker();
           if (reason !== "submit")
             this._settle(null);
         }
@@ -3758,6 +3764,9 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
       this.input.placeholder = "https://";
       this.input.dataset.panelInitialFocus = "";
       urlField.append(urlLabel, this.input);
+      this.pickerContainer = doc.createElement("div");
+      this.pickerContainer.className = "rt-panel-picker";
+      this.pickerContainer.hidden = true;
       const textField = doc.createElement("label");
       textField.className = "rt-panel-field";
       const textLabel = doc.createElement("span");
@@ -3788,10 +3797,14 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
       apply.className = "rt-panel-primary";
       apply.textContent = text.apply;
       actions.append(this.removeButton, cancel, apply);
-      this.form.append(urlField, textField, targetField, actions);
+      this.form.append(urlField, this.pickerContainer, textField, targetField, actions);
       this.panel.element.append(title, this.form);
       this._resolve = null;
       this._initialText = "";
+      this._renderPicker = renderPicker;
+      this._pickerController = null;
+      this._pickerCleanup = null;
+      this._pickerContains = null;
       apply.addEventListener("click", () => this._apply());
       for (const input of [this.input, this.textInput]) {
         input.addEventListener("keydown", (event) => {
@@ -3810,6 +3823,7 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
     request(anchor, { href, text, target, canRemove }) {
       this.panel.close("reopen", false);
       this._settle(null);
+      this._closePicker();
       this.input.value = href;
       this.textInput.value = text;
       this._initialText = this.textInput.value;
@@ -3818,6 +3832,8 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
       const answer = new Promise((resolve) => {
         this._resolve = resolve;
       });
+      if (this._renderPicker)
+        this._openPicker(href);
       this.panel.open(anchor);
       this.input.select();
       return answer;
@@ -3829,6 +3845,51 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
     destroy() {
       this._settle(null);
       this.panel.destroy();
+    }
+    _openPicker(href) {
+      this._pickerController = new AbortController;
+      const signal = this._pickerController.signal;
+      this.pickerContainer.hidden = false;
+      try {
+        const handle = this._renderPicker?.({
+          container: this.pickerContainer,
+          href,
+          signal,
+          select: (selection) => {
+            if (!signal.aborted)
+              this._selectPickerValue(selection);
+          }
+        });
+        this._pickerCleanup = handle?.cleanup ?? null;
+        this._pickerContains = handle?.contains ?? null;
+      } catch (error) {
+        this._closePicker();
+        throw error;
+      }
+    }
+    _selectPickerValue(selection) {
+      if (!selection || typeof selection.href !== "string") {
+        throw new TypeError("A link picker selection requires a string href.");
+      }
+      this.input.value = selection.href;
+      if (selection.text == null)
+        return;
+      if (typeof selection.text !== "string")
+        throw new TypeError("A link picker selection text must be a string.");
+      this.textInput.value = selection.text;
+    }
+    _closePicker() {
+      const cleanup = this._pickerCleanup;
+      this._pickerCleanup = null;
+      this._pickerContains = null;
+      this._pickerController?.abort();
+      this._pickerController = null;
+      try {
+        cleanup?.();
+      } finally {
+        this.pickerContainer.replaceChildren();
+        this.pickerContainer.hidden = true;
+      }
     }
     _apply() {
       const result = {
@@ -6565,6 +6626,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         suggestions: options.suggestions ?? [],
         requestLink: options.requestLink ?? defaultLinkRequest,
         linkLabels: options.linkLabels ?? {},
+        renderLinkPicker: options.renderLinkPicker ?? null,
         writingAssistantLabels: options.writingAssistantLabels ?? {}
       };
       this._controller = new AbortController;
@@ -7177,8 +7239,12 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       this.linkPanel?.cancel();
     }
     _ensureLinkPanel() {
-      if (!this.linkPanel)
-        this.linkPanel = new LinkPanel(this.shell, this.options.linkLabels);
+      if (!this.linkPanel) {
+        this.linkPanel = new LinkPanel(this.shell, {
+          labels: this.options.linkLabels,
+          renderPicker: this.options.renderLinkPicker
+        });
+      }
     }
     _requestLinkWithPanel(context) {
       const button = this.toolbar.querySelector('[data-command="link"]');

@@ -5,6 +5,7 @@
 export declare class AnchoredPanel {
     document: Document;
     onClose: ((reason: string) => void) | undefined;
+    containsAdditional: ((target: Node) => boolean) | undefined;
     placement: import("@lekoala/floating").Placement;
     element: HTMLDivElement;
     /** @type {HTMLElement | null} */
@@ -24,8 +25,10 @@ export declare class AnchoredPanel {
      * @param {string} [options.role]
      * @param {import("@lekoala/floating").Placement} [options.placement]
      * @param {(reason: string) => void} [options.onClose]
+     * @param {(target: Node) => boolean} [options.containsAdditional] Whether a generated target outside the panel
+     *   still belongs to its UI (for example a top-layer picker).
      */
-    constructor({ document: doc, parent, className, label, role, placement, onClose, }: {
+    constructor({ document: doc, parent, className, label, role, placement, onClose, containsAdditional, }: {
         document: Document;
         parent: HTMLElement;
         className: string;
@@ -33,6 +36,7 @@ export declare class AnchoredPanel {
         role?: string;
         placement?: import("@lekoala/floating").Placement;
         onClose?: (reason: string) => void;
+        containsAdditional?: (target: Node) => boolean;
     });
     /** @returns {boolean} */
     get isOpen(): boolean;
