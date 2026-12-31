@@ -10,7 +10,7 @@ test("classic dist self-registers and enhances the textarea", async ({ page }) =
       availability: async () => "available",
       create: async () => ({ prompt: async () => "<p>Dist corrected</p>", destroy() {} }),
     };
-    document.querySelector("#dist-box").options = { toolbar: "bold || ai", writingAssistant: "auto" };
+    document.querySelector("#dist-box").options = { toolbar: "bold || ai" };
   });
   await page.getByRole("button", { name: "Writing assistant" }).click();
   await page.getByRole("menuitem", { name: "Proofread" }).click();

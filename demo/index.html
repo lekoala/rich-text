@@ -131,7 +131,7 @@
         <div class="field">
           <label for="end-aligned">End-aligned toolbar</label>
           <rich-text id="assistant-editor" toolbar="bold italic | link || undo redo | ai">
-            <textarea id="end-aligned" name="end-aligned" rows="3"><p>Undo, redo and native writing assistance stay at the inline end.</p></textarea>
+            <textarea id="end-aligned" name="end-aligned" rows="3"><p>Undo, redo and writing assistance stay at the inline end.</p></textarea>
           </rich-text>
         </div>
         <div class="field">
@@ -189,7 +189,6 @@
 
     const box = document.querySelector("#note-editor");
     box.options = { suggestions: createProviders({ renderRow, onSearch: (query) => addLog(`search ${query}`) }) };
-    document.querySelector("#assistant-editor").options = { writingAssistant: "auto" };
 
     document.querySelector("#localised-editor").options = {
       toolbarLabel: "Mise en forme",

@@ -88,15 +88,14 @@ export type WritingAssistantHost = {
  * @property {() => void} rebuildToolbar
  * @property {() => void} updateToolbar
  */
-/** Self-contained controller for the optional browser-native writing assistant. */
+/** Self-contained controller for the optional browser writing assistant. */
 export declare class WritingAssistant {
     #private;
     /**
      * @param {WritingAssistantHost} host
-     * @param {"auto" | "native"} mode
      * @param {Partial<WritingAssistantLabels>} [labels]
      */
-    constructor(host: WritingAssistantHost, mode: "auto" | "native", labels?: Partial<WritingAssistantLabels>);
+    constructor(host: WritingAssistantHost, labels?: Partial<WritingAssistantLabels>);
     /** @returns {boolean} */
     get visible(): boolean;
     /** @returns {"menu" | "dialog"} */

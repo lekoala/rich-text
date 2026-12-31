@@ -620,7 +620,7 @@ test.describe("links", () => {
         availability: () => new Promise((resolve) => (window.resolveAvailability = resolve)),
         create: async () => ({ prompt: async () => "<p>x</p>", destroy() {} }),
       };
-      mount({ html: "<p>Hello</p>", options: { toolbar: "link || ai", writingAssistant: "auto" } });
+      mount({ html: "<p>Hello</p>", options: { toolbar: "link || ai" } });
       caretIn("Hello", 2);
     });
 
@@ -1254,7 +1254,7 @@ test.describe("writing assistant", () => {
         availability: async () => "available",
         create: async () => ({ prompt: async () => "<p>x</p>", destroy() {} }),
       };
-      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai" } });
       document.body.insertAdjacentHTML(
         "beforeend",
         '<button id="outside-focus" type="button">Outside</button>',
@@ -1290,7 +1290,7 @@ test.describe("writing assistant", () => {
     await expect(menu).toBeHidden();
   });
 
-  test("previews and applies a native correction as one undoable edit", async ({ page }) => {
+  test("previews and applies a model correction as one undoable edit", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {
       window.LanguageModel = {
@@ -1305,7 +1305,7 @@ test.describe("writing assistant", () => {
       };
       mount({
         html: '<p>Hello <b>world</b> <span data-rt-mention="person" data-id="p1" contenteditable="false">@Ann</span></p>',
-        options: { toolbar: "bold || undo redo | ai", writingAssistant: "auto" },
+        options: { toolbar: "bold || undo redo | ai" },
       });
     });
 
@@ -1349,7 +1349,7 @@ test.describe("writing assistant", () => {
           destroy() {},
         }),
       };
-      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai" } });
     });
 
     await page.getByRole("button", { name: "Writing assistant" }).click();
@@ -1408,7 +1408,7 @@ test.describe("writing assistant", () => {
           return Promise.resolve({ prompt: async () => "<p>Corrected</p>", destroy() {} });
         },
       };
-      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai" } });
     });
 
     const assistant = page.getByRole("button", { name: "Writing assistant" });
@@ -1460,7 +1460,7 @@ test.describe("writing assistant", () => {
         availability: async () => "downloadable",
         create: async () => ({ prompt: async () => "<p>Done</p>", destroy() {} }),
       };
-      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai" } });
     });
 
     const assistant = page.getByRole("button", { name: "Writing assistant" });
@@ -1504,7 +1504,7 @@ test.describe("writing assistant", () => {
           });
         },
       };
-      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai" } });
     });
 
     const assistant = page.getByRole("button", { name: "Writing assistant" });
@@ -1549,7 +1549,7 @@ test.describe("writing assistant", () => {
           throw new Error("Download failed");
         },
       };
-      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai" } });
     });
 
     await page.getByRole("button", { name: "Writing assistant" }).click();
@@ -1577,7 +1577,7 @@ test.describe("writing assistant", () => {
           destroy() {},
         }),
       };
-      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai" } });
     });
 
     const assistant = page.getByRole("button", { name: "Writing assistant" });
@@ -1613,7 +1613,7 @@ test.describe("writing assistant", () => {
           destroy() {},
         }),
       };
-      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai" } });
     });
 
     const assistant = page.getByRole("button", { name: "Writing assistant" });
@@ -1647,7 +1647,6 @@ test.describe("writing assistant", () => {
         html: "<p>Brouillon</p>",
         options: {
           toolbar: "bold || ai",
-          writingAssistant: "auto",
           writingAssistantLabels: {
             proofread: "Correction $&",
             previewApply: undefined,
@@ -1677,7 +1676,6 @@ test.describe("writing assistant", () => {
         html: "<p>Brouillon</p>",
         options: {
           toolbar: "bold || ai",
-          writingAssistant: "auto",
           writingAssistantLabels: {
             proofread: "Relire",
             previewMeta: "sur cet appareil",
@@ -1705,7 +1703,6 @@ test.describe("writing assistant", () => {
         html: "<p>Brouillon</p>",
         options: {
           toolbar: "bold || ai",
-          writingAssistant: "auto",
           writingAssistantLabels,
         },
       });
@@ -1745,7 +1742,7 @@ test.describe("writing assistant", () => {
         availability: async () => "available",
         create: async () => ({ prompt: async () => "<p>Custom corrected</p>", destroy() {} }),
       };
-      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai" } });
     });
 
     await page.getByRole("button", { name: "Writing assistant" }).click();
@@ -1776,7 +1773,7 @@ test.describe("writing assistant", () => {
           destroy() {},
         }),
       };
-      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai" } });
     });
 
     await page.getByRole("button", { name: "Writing assistant" }).click();
@@ -1809,7 +1806,7 @@ test.describe("writing assistant", () => {
       };
       mount({
         html: "<blockquote><p>Quoted draft</p></blockquote>",
-        options: { toolbar: "bold || undo redo | ai", writingAssistant: "auto" },
+        options: { toolbar: "bold || undo redo | ai" },
       });
     });
 
@@ -1850,7 +1847,7 @@ test.describe("writing assistant", () => {
       };
       mount({
         html: '<p>Hello <span data-rt-mention="person" data-id="p1" contenteditable="false">@Ann</span></p>',
-        options: { toolbar: "bold || undo redo | ai", writingAssistant: "auto" },
+        options: { toolbar: "bold || undo redo | ai" },
       });
     });
 
@@ -1890,7 +1887,7 @@ test.describe("writing assistant", () => {
       };
       mount({
         html: '<p>Hello <span data-rt-mention="person" data-id="p1" contenteditable="false">@Ann</span></p>',
-        options: { toolbar: "bold || undo redo | ai", writingAssistant: "auto" },
+        options: { toolbar: "bold || undo redo | ai" },
       });
     });
 
@@ -1922,7 +1919,7 @@ test.describe("writing assistant", () => {
           destroy() {},
         }),
       };
-      mount({ html: "<p>Draft text</p>", options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+      mount({ html: "<p>Draft text</p>", options: { toolbar: "bold || ai" } });
       document.body.insertAdjacentHTML(
         "beforeend",
         '<button id="outside-focus" type="button">Outside</button>',
@@ -1947,7 +1944,7 @@ test.describe("writing assistant", () => {
           destroy() {},
         }),
       };
-      mount({ html: "<p>Draft</p>", options: { toolbar: "bold link || ai", writingAssistant: "auto" } });
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold link || ai" } });
     });
 
     await page.getByRole("button", { name: "Writing assistant" }).click();
@@ -1966,7 +1963,7 @@ test.describe("writing assistant", () => {
         availability: async () => "available",
         create: async () => ({ prompt: async () => "<p>x</p>", destroy() {} }),
       };
-      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai", writingAssistant: "native" } });
+      mount({ html: "<p>Draft</p>", options: { toolbar: "bold || ai" } });
       document.body.insertAdjacentHTML(
         "beforeend",
         '<button id="outside-focus" type="button">Outside</button>',
@@ -1983,7 +1980,7 @@ test.describe("writing assistant", () => {
     await expect.poll(() => page.evaluate(() => window.events)).toContain("change");
   });
 
-  test("stays hidden by default, when unavailable, or when Grammit is detected in auto mode", async ({
+  test("requires the ai command, hides unavailable models, and ignores external assistant UI", async ({
     page,
   }) => {
     await open(page);
@@ -1996,16 +1993,18 @@ test.describe("writing assistant", () => {
         },
         create: async () => ({ prompt: async () => "<p>x</p>", destroy() {} }),
       };
-      mount({ options: { toolbar: "bold || ai" } });
+      mount({ options: { toolbar: "bold" } });
     });
+    await flushMicrotasks(page);
     expect(await page.locator('[data-command="ai"]').count()).toBe(0);
+    expect(await page.evaluate(() => window.availabilityCalls)).toBe(0);
 
     await page.evaluate(() => {
       window.LanguageModel.availability = async () => {
         window.availabilityCalls += 1;
         return "unavailable";
       };
-      mount({ options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+      mount({ options: { toolbar: "bold || ai" } });
     });
     await page.waitForFunction(() => window.availabilityCalls === 1);
     await flushMicrotasks(page);
@@ -2020,15 +2019,8 @@ test.describe("writing assistant", () => {
         "beforeend",
         '<div class="editor-badge-toolbar"><img src="chrome-extension://pkfmoknmnkbidlniedaloiijibdpjjmm/icon.png"></div>',
       );
-      mount({ options: { toolbar: "bold || ai", writingAssistant: "auto" } });
+      mount({ options: { toolbar: "bold || undo redo | ai" } });
     });
-    await page.waitForFunction(() => window.availabilityCalls === 2);
-    await flushMicrotasks(page);
-    expect(await page.locator('[data-command="ai"]').count()).toBe(0);
-
-    await page.evaluate(() =>
-      mount({ options: { toolbar: "bold || undo redo | ai", writingAssistant: "native" } }),
-    );
     await expect(page.locator('[data-command="ai"]')).toHaveCount(1);
     await page.locator('[data-command="bold"]').focus();
     await page.evaluate(() => {
@@ -2043,32 +2035,11 @@ test.describe("writing assistant", () => {
     await page.evaluate(() =>
       mount({
         attrs: { readonly: true },
-        options: { toolbar: "bold || undo redo | ai", writingAssistant: "native" },
+        options: { toolbar: "bold || undo redo | ai" },
       }),
     );
     await expect(page.locator('[data-command="ai"]')).toBeDisabled();
     await expect(page.locator('[data-command="bold"]')).toBeDisabled();
-  });
-
-  test("detects a late Grammit toolbar once on first focus", async ({ page }) => {
-    await open(page);
-    await page.evaluate(() => {
-      window.LanguageModel = {
-        availability: async () => "available",
-        create: async () => ({ prompt: async () => "<p>x</p>", destroy() {} }),
-      };
-      mount({ options: { toolbar: "bold || ai", writingAssistant: "auto" } });
-    });
-    await expect(page.locator('[data-command="ai"]')).toHaveCount(1);
-
-    await page.evaluate(() => {
-      document.body.insertAdjacentHTML(
-        "beforeend",
-        '<div class="editor-badge-toolbar"><img src="chrome-extension://pkfmoknmnkbidlniedaloiijibdpjjmm/icon.png"></div>',
-      );
-      document.querySelector(".rt-editor").focus();
-    });
-    await expect(page.locator('[data-command="ai"]')).toHaveCount(0);
   });
 });
 

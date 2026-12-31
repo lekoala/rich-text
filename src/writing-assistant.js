@@ -86,7 +86,7 @@ function languageModel() {
  * @param {string} language
  * @returns {Promise<"unavailable" | "downloadable" | "downloading" | "available">}
  */
-async function nativeWritingAssistantAvailability(language) {
+async function languageModelAvailability(language) {
   const model = languageModel();
   if (!model) return "unavailable";
   try {
@@ -101,20 +101,6 @@ async function nativeWritingAssistantAvailability(language) {
     // Optional browser AI can fail because of user, platform or language policy.
   }
   return "unavailable";
-}
-
-/**
- * Best-effort detection of the Grammit extension toolbar. This only avoids duplicate assistants; it is never
- * used to drive the extension's private DOM.
- * @param {Document | HTMLElement} root
- * @returns {boolean}
- */
-function hasGrammit(root) {
-  return Boolean(
-    root.querySelector(
-      '.editor-badge-toolbar img[src^="chrome-extension://pkfmoknmnkbidlniedaloiijibdpjjmm/"]',
-    ),
-  );
 }
 
 /**
@@ -192,7 +178,7 @@ export function extractAssistantHtml(output) {
   return value;
 }
 
-class NativeWritingAssistant {
+class LanguageModelWritingAssistant {
   /** @param {string} language */
   constructor(language) {
     this.language = language;
@@ -216,7 +202,7 @@ class NativeWritingAssistant {
       return;
     }
     const model = languageModel();
-    if (!model) throw new Error("The native language model is unavailable.");
+    if (!model) throw new Error("The language model is unavailable.");
     const promise = model.create({
       expectedInputs: [{ type: "text", languages: [this.language] }],
       expectedOutputs: [{ type: "text", languages: [this.language] }],
@@ -248,7 +234,7 @@ class NativeWritingAssistant {
   /** @returns {Promise<any>} */
   async _session() {
     const model = languageModel();
-    if (!model) throw new Error("The native language model is unavailable.");
+    if (!model) throw new Error("The language model is unavailable.");
     const promise = model.create({
       expectedInputs: [{ type: "text", languages: [this.language] }],
       expectedOutputs: [{ type: "text", languages: [this.language] }],
@@ -392,7 +378,7 @@ class WritingInstructionPanel {
   }
 }
 
-/** Internal activation/download panel for browser-native writing assistance. */
+/** Internal activation/download panel for browser writing assistance. */
 class WritingActivationPanel {
   /**
    * @param {HTMLElement} parent
@@ -513,19 +499,15 @@ class WritingActivationPanel {
  * @property {() => void} updateToolbar
  */
 
-/** Self-contained controller for the optional browser-native writing assistant. */
+/** Self-contained controller for the optional browser writing assistant. */
 export class WritingAssistant {
   /** @type {WritingAssistantHost} */
   #host;
-  /** @type {"auto" | "native"} */
-  #mode;
   /** @type {WritingAssistantLabels} */
   #labels;
   /** @type {"pending" | "unavailable" | "downloadable" | "downloading" | "available"} */
   #availability = "pending";
-  #external = false;
-  #contextFocusChecked = false;
-  /** @type {NativeWritingAssistant | null} */
+  /** @type {LanguageModelWritingAssistant | null} */
   #model = null;
   /** @type {AbortController | null} */
   #abort = null;
@@ -559,15 +541,12 @@ export class WritingAssistant {
 
   /**
    * @param {WritingAssistantHost} host
-   * @param {"auto" | "native"} mode
    * @param {Partial<WritingAssistantLabels>} [labels]
    */
-  constructor(host, mode, labels = {}) {
+  constructor(host, labels = {}) {
     this.#host = host;
-    this.#mode = mode;
     this.#labels = mergeLabels(labels);
     const signal = this.#controller.signal;
-    host.shell.addEventListener("focusin", () => this.#onFocusIn(), { signal });
     host.shell.addEventListener(
       "focusout",
       () => {
@@ -595,16 +574,12 @@ export class WritingAssistant {
       },
       { capture: true, signal },
     );
-    this.#refreshContext();
     void this.#setup();
   }
 
   /** @returns {boolean} */
   get visible() {
-    return (
-      ["downloadable", "downloading", "available"].includes(this.#availability) &&
-      (this.#mode === "native" || !this.#external)
-    );
+    return ["downloadable", "downloading", "available"].includes(this.#availability);
   }
 
   /** @returns {"menu" | "dialog"} */
@@ -705,21 +680,14 @@ export class WritingAssistant {
     return button instanceof HTMLButtonElement ? button : null;
   }
 
-  #onFocusIn() {
-    if (this.#contextFocusChecked) return;
-    this.#contextFocusChecked = true;
-    this.#refreshContext();
-  }
-
   async #setup() {
     try {
       const language = this.#language();
-      const availability = await nativeWritingAssistantAvailability(language);
+      const availability = await languageModelAvailability(language);
       if (this.#disposed) return;
       this.#availability = availability;
       if (availability === "unavailable") return;
-      this.#model = new NativeWritingAssistant(language);
-      this.#refreshContext();
+      this.#model = new LanguageModelWritingAssistant(language);
       if (this.visible) this.#host.rebuildToolbar();
     } catch {
       if (!this.#disposed) this.#availability = "unavailable";
@@ -732,13 +700,6 @@ export class WritingAssistant {
     const doc = source.ownerDocument;
     const value = source.closest("[lang]")?.getAttribute("lang") || doc.documentElement.lang || "en";
     return value.split("-")[0].toLowerCase() || "en";
-  }
-
-  #refreshContext() {
-    if (this.#mode !== "auto" || this.#external || !hasGrammit(this.#doc())) return;
-    this.#external = true;
-    this.reset();
-    this.#host.rebuildToolbar();
   }
 
   #ensureUi() {

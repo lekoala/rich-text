@@ -71,10 +71,6 @@ export type RichTextOptions = {
         richText: RichText;
     }) => string | null | Promise<string | null>;
     /**
-     * Native on-device writing assistance.
-     */
-    writingAssistant?: false | "auto" | "native";
-    /**
      * Visible and accessible writing-assistant labels.
      */
     writingAssistantLabels?: Partial<import("./writing-assistant.js").WritingAssistantLabels>;
@@ -92,7 +88,6 @@ export declare class RichText {
      * suggestionsLabel: string,
      * suggestions: SuggestionProvider[],
      * requestLink: (context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>,
-     * writingAssistant: false | "auto" | "native",
      * writingAssistantLabels: Partial<import("./writing-assistant.js").WritingAssistantLabels>,
      * }} */
     options: {
@@ -106,7 +101,6 @@ export declare class RichText {
             text: string;
             richText: RichText;
         }) => string | null | Promise<string | null>;
-        writingAssistant: false | "auto" | "native";
         writingAssistantLabels: Partial<import("./writing-assistant.js").WritingAssistantLabels>;
     };
     _controller: AbortController;

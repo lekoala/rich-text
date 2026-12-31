@@ -12,7 +12,7 @@ editing, paste normalisation and undo/redo. `@lekoala/rich-text` owns the produc
 - generic caret suggestions (`@`, `/`, or another trigger);
 - form/reset/disabled/readonly integration;
 - accessible generated UI;
-- optional browser-native writing assistance;
+- optional writing assistance through the standard `LanguageModel` surface;
 - lifecycle and cleanup.
 
 ## Status
@@ -244,23 +244,12 @@ the editor, so the selection survives.
 
 ## Writing assistant (experimental)
 
-The `ai` toolbar command integrates the experimental Prompt API (`LanguageModel`). It is disabled by default:
-
-```js
-box.options = { ...box.options, writingAssistant: "auto" };
-```
+The `ai` toolbar command integrates the experimental Prompt API (`LanguageModel`). It is opt-in: add the command
+to the toolbar and no separate activation option is needed:
 
 ```html
 <rich-text toolbar="bold italic | link || undo redo | ai">…</rich-text>
 ```
-
-`writingAssistant` accepts:
-
-- `false`: no assistant UI (default);
-- `"auto"`: use the `LanguageModel` implementation when it is not `unavailable` and no known external writing
-  assistant is detected;
-- `"native"`: use the `LanguageModel` implementation whenever it is not `unavailable`, even if an external assistant
-  is detected.
 
 The toolbar button itself is translated like any other command through `buttons.ai`. Menu items, panels and
 preview actions accept partial `writingAssistantLabels` overrides (`{action}` in `previewMeta` is replaced by the
@@ -270,7 +259,6 @@ localized action name). Locale dictionaries ship as opt-in subpath imports:
 import frenchAssistantLabels from "@lekoala/rich-text/locales/fr";
 
 box.options = {
-  writingAssistant: "auto",
   buttons: {
     ai: { label: "Assistant rédactionnel", content: "✦" },
   },
@@ -293,6 +281,9 @@ writingAssistantLabels: {
   previewApply: "Appliquer",
 }
 ```
+
+The component deliberately does not detect external writing assistants or extensions: they can coexist with the
+`ai` command, and choosing that command remains an application decision.
 
 The button is not rendered when `LanguageModel.availability()` is `unavailable`. The other standard states are
 handled explicitly: `downloadable` opens an activation panel instead of the writing menu, `downloading` follows the
@@ -325,8 +316,6 @@ window.TRANSFORMERS_CONFIG = {
 if (!("LanguageModel" in window)) {
   await import("prompt-api-polyfill");
 }
-
-box.options = { ...box.options, writingAssistant: "auto" };
 ```
 
 The polyfill can use local backends such as Transformers.js or WebLLM, or cloud backends such as Gemini, OpenAI or
@@ -340,8 +329,7 @@ shows a Transformers.js integration whose third-party code and model are loaded 
 Any browser, extension or host application that exposes the standard `window.LanguageModel` surface can drive the
 assistant without provider-specific code in rich-text. These implementations stay external user/application choices:
 rich-text neither installs nor configures them. They are experimental integrations to evaluate, not recommendations
-for production rollout or prerequisites. They also differ from writing-assistant extensions such as Grammit: they
-provide an AI engine to pages rather than a competing editing UI.
+for production rollout or prerequisites. They provide an AI engine to pages, not an editing UI.
 
 - [Cross-Origin Storage](https://github.com/web-ai-community/cross-origin-storage-extension) shares large files
   across origins by cryptographic hash. It is available for [Chrome and Chromium-based browsers](https://chromewebstore.google.com/detail/cross-origin-storage/denpnpcgjgikjpoglpjefakmdcbmlgih),
@@ -382,10 +370,6 @@ writingAssistantLabels: {
   previewMeta: "{action} · IA cloud",
 }
 ```
-
-External-assistant detection is best effort. Grammit is currently recognized through its stable Chrome extension
-asset URL only to avoid showing competing assistants in `"auto"` mode; its private DOM is never driven. Detection is
-document-level and currently one-way for an editor instance: once Grammit is seen, the native assistant stays hidden.
 
 ## Theming
 
@@ -451,16 +435,15 @@ import { RichText, RichTextElement, defineRichText, isSafeHref, DEFAULT_TOOLBAR 
 `new RichText(textarea, options)` enhances a textarea without the custom element; `<rich-text>` does the same
 declaratively and exposes the instance as `element.richText` (or `await element.whenReady()`).
 
-| Option                   | Default           | Description                                                                                                                 |
-| ------------------------ | ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `toolbar`                | `DEFAULT_TOOLBAR` | Commands in order, `\|` separates groups, `\|\|` aligns following groups to the inline end, `"none"` hides the toolbar.     |
-| `buttons`                | `{}`              | Per-command `{ label, content }` overrides.                                                                                 |
-| `toolbarLabel`           | `"Formatting"`    | Accessible name of the toolbar.                                                                                             |
-| `suggestionsLabel`       | `"Suggestions"`   | Accessible name of the suggestion popup.                                                                                    |
-| `suggestions`            | `[]`              | Suggestion providers (`trigger`, `search`, `kind`, `getLabel`, `getId`, `renderItem`, `insert`, `minChars`, `mentionType`). |
-| `requestLink`            | built-in panel    | `({ href, text, richText }) => string \| null \| Promise<…>`; `""` removes the link.                                        |
-| `writingAssistant`       | `false`           | Experimental browser-native writing assistance: `false`, `"auto"` or `"native"`.                                            |
-| `writingAssistantLabels` | `{}`              | Partial visible/accessible label overrides for the writing-assistant UI; dictionaries are available under `./locales/*`.    |
+| Option                   | Default           | Description                                                                                                                                          |
+| ------------------------ | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `toolbar`                | `DEFAULT_TOOLBAR` | Commands in order, `\|` separates groups, `\|\|` aligns following groups to the inline end, `"none"` hides the toolbar.                              |
+| `buttons`                | `{}`              | Per-command `{ label, content }` overrides.                                                                                                          |
+| `toolbarLabel`           | `"Formatting"`    | Accessible name of the toolbar.                                                                                                                      |
+| `suggestionsLabel`       | `"Suggestions"`   | Accessible name of the suggestion popup.                                                                                                             |
+| `suggestions`            | `[]`              | Suggestion providers (`trigger`, `search`, `kind`, `getLabel`, `getId`, `renderItem`, `insert`, `minChars`, `mentionType`).                          |
+| `requestLink`            | built-in panel    | `({ href, text, richText }) => string \| null \| Promise<…>`; `""` removes the link.                                                                 |
+| `writingAssistantLabels` | `{}`              | Partial visible/accessible label overrides for the writing-assistant UI when `ai` is in the toolbar; dictionaries are available under `./locales/*`. |
 
 | Method            | Description                                                              |
 | ----------------- | ------------------------------------------------------------------------ |
@@ -506,10 +489,10 @@ Live demos: [GitHub Pages](https://lekoala.github.io/rich-text/).
 Locally, run `bun run dev`, then open `http://127.0.0.1:4174/`:
 
 - `demo/index.html` — generic: no CSS framework, async mentions, slash snippets, value/mentions/events inspector,
-  toolbar configuration, localisation, native states;
+  toolbar configuration, localisation, native form states;
 - `demo/actual.html` — the same component inside Actual CSS: theme picker, bridge, composer, states;
-- [`demo/writing-assistant.html`](https://lekoala.github.io/rich-text/demo/writing-assistant.html) — isolated native
-  writing assistant with French sample text, model availability and a mode switch (uses the standalone bundle; run
+- [`demo/writing-assistant.html`](https://lekoala.github.io/rich-text/demo/writing-assistant.html) — isolated writing
+  assistant with French sample text and model availability (uses the standalone bundle; run
   `bun run sync` after source changes).
 
 GitHub Pages is deployed from `master` by the Demo workflow. To enable it in the repository, select
