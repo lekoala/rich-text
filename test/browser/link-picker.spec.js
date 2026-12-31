@@ -82,8 +82,10 @@ test("picker-owned outside UI does not close the panel and stale selections are 
   await expect(page.locator(".rt-link-panel")).toBeVisible();
   await page.locator(".rt-link-panel").getByRole("button", { name: "Cancel" }).click();
 
-  await page.evaluate(() => window.firstSelect({ href: "/stale", text: "Stale" }));
   await page.locator('[data-command="link"]').click();
+  await expect(page.locator(".rt-link-panel input").nth(0)).toHaveValue("");
+  await expect(page.locator(".rt-link-panel input").nth(1)).toHaveValue("");
+  await page.evaluate(() => window.firstSelect({ href: "/stale", text: "Stale" }));
   await expect(page.locator(".rt-link-panel input").nth(0)).toHaveValue("");
   await expect(page.locator(".rt-link-panel input").nth(1)).toHaveValue("");
   await page.evaluate(() => document.querySelector("#picker-external").remove());
@@ -114,5 +116,36 @@ test("a picker cleanup failure reports an error without interrupting closing", a
   await expect(page.locator(".rt-link-panel")).toBeHidden();
   await expect(page.locator(".rt-panel-picker")).toBeHidden();
   expect(await page.evaluate(() => window.events)).toContain("richtext:linkerror");
+  expect(await page.evaluate(() => rt._linkRequestController)).toBeNull();
+});
+
+test("reopening from a picker abort callback does not cancel the new opening", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() =>
+    mount({
+      html: "<p>Hello</p>",
+      options: {
+        renderLinkPicker({ container, signal }) {
+          container.append("picker");
+          signal.addEventListener("abort", () => {
+            if (window.reopenedFromAbort) return;
+            window.reopenedFromAbort = true;
+            document.querySelector('[data-command="link"]').click();
+          });
+        },
+      },
+    }),
+  );
+  await page.evaluate(() => caretIn("Hello", 5));
+  await page.locator('[data-command="link"]').click();
+  await expect(page.locator(".rt-link-panel")).toBeVisible();
+
+  await page.locator(".rt-link-panel").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator(".rt-link-panel")).toBeVisible();
+  await expect(page.locator(".rt-panel-picker")).toBeVisible();
+  expect(await page.evaluate(() => rt._linkRequestController)).not.toBeNull();
+
+  await page.locator(".rt-link-panel").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator(".rt-link-panel")).toBeHidden();
   expect(await page.evaluate(() => rt._linkRequestController)).toBeNull();
 });

@@ -43,8 +43,9 @@ export class LinkPanel {
       label: text.title,
       containsAdditional: (target) => this._pickerContains?.(target) ?? false,
       onClose: (reason) => {
+        const requestId = this._requestId;
         this._closePicker();
-        if (reason !== "submit") this._settle(null);
+        if (reason !== "submit") this._settle(null, requestId);
       },
     });
 
@@ -111,6 +112,8 @@ export class LinkPanel {
 
     /** @type {((value: import("./rich-text.js").LinkRequestResult | null) => void) | null} */
     this._resolve = null;
+    this._nextRequestId = 0;
+    this._requestId = 0;
     this._initialText = "";
     this._renderPicker = renderPicker;
     this._reportError = reportError;
@@ -154,6 +157,8 @@ export class LinkPanel {
     this._initialText = this.textInput.value;
     this.targetInput.checked = target === "_blank";
     this.removeButton.hidden = !canRemove;
+    const requestId = ++this._nextRequestId;
+    this._requestId = requestId;
     const answer = new Promise((resolve) => {
       this._resolve = resolve;
     });
@@ -164,8 +169,9 @@ export class LinkPanel {
   }
 
   cancel() {
+    const requestId = this._requestId;
     this.panel.close("cancel", false);
-    this._settle(null);
+    this._settle(null, requestId);
   }
 
   destroy() {
@@ -212,19 +218,22 @@ export class LinkPanel {
   }
 
   _closePicker() {
+    const controller = this._pickerController;
+    if (!controller) return;
     const cleanup = this._pickerCleanup;
     this._pickerCleanup = null;
     this._pickerContains = null;
-    this._pickerController?.abort();
     this._pickerController = null;
+    // Detach the previous picker before aborting it: a consumer abort callback may synchronously start the next
+    // opening, which must own the shared container when this close operation resumes.
+    this.pickerContainer.replaceChildren();
+    this.pickerContainer.hidden = true;
+    controller.abort();
     try {
       cleanup?.();
     } catch (error) {
       // Third-party teardown must never interrupt panel closing or leave the link request unsettled.
       this._reportError(error);
-    } finally {
-      this.pickerContainer.replaceChildren();
-      this.pickerContainer.hidden = true;
     }
   }
 
@@ -240,14 +249,20 @@ export class LinkPanel {
 
   /** @param {import("./rich-text.js").LinkRequestResult} value */
   _submit(value) {
+    const requestId = this._requestId;
     this.panel.close("submit", false);
-    this._settle(value);
+    this._settle(value, requestId);
   }
 
-  /** @param {import("./rich-text.js").LinkRequestResult | null} value */
-  _settle(value) {
+  /**
+   * @param {import("./rich-text.js").LinkRequestResult | null} value
+   * @param {number} [requestId]
+   */
+  _settle(value, requestId = this._requestId) {
+    if (requestId !== this._requestId) return;
     const resolve = this._resolve;
     this._resolve = null;
+    this._requestId = 0;
     resolve?.(value);
   }
 }

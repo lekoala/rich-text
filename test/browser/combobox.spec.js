@@ -94,6 +94,33 @@ test("Enter selects a combobox result before applying the panel", async ({ page 
   expect(errors).toEqual([]);
 });
 
+test("Enter in the page search never submits the surrounding form", async ({ page }) => {
+  const errors = await openRecipe(page);
+  await openLinkPanel(page);
+
+  await page.locator("combo-box .cb-input").click();
+  await page.keyboard.press("Enter");
+
+  await expect(page.locator(".rt-link-panel")).toBeVisible();
+  await expect(page.locator("#form-entries")).toHaveText("Submit the form to inspect entries.");
+  expect(errors).toEqual([]);
+});
+
+test("reset refreshes the textarea inspector after the native reset", async ({ page }) => {
+  const errors = await openRecipe(page);
+  const initial = await page.locator("#note").inputValue();
+
+  await page.locator(".rt-editor").click();
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type("Changed");
+  await expect(page.locator("#note")).toHaveValue("<p>Changed</p>");
+
+  await page.getByRole("button", { name: "Reset" }).click();
+  await expect(page.locator("#note")).toHaveValue(initial);
+  await expect(page.locator("#note-value")).toHaveText(initial);
+  expect(errors).toEqual([]);
+});
+
 test("Escape closes suggestions before the panel, then closes the panel", async ({ page }) => {
   const errors = await openRecipe(page);
   await openLinkPanel(page);

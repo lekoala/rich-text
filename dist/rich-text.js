@@ -3742,9 +3742,10 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
         label: text.title,
         containsAdditional: (target) => this._pickerContains?.(target) ?? false,
         onClose: (reason) => {
+          const requestId = this._requestId;
           this._closePicker();
           if (reason !== "submit")
-            this._settle(null);
+            this._settle(null, requestId);
         }
       });
       const title = doc.createElement("div");
@@ -3802,6 +3803,8 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
       this.form.append(urlField, this.pickerContainer, textField, targetField, actions);
       this.panel.element.append(title, this.form);
       this._resolve = null;
+      this._nextRequestId = 0;
+      this._requestId = 0;
       this._initialText = "";
       this._renderPicker = renderPicker;
       this._reportError = reportError;
@@ -3832,6 +3835,8 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
       this._initialText = this.textInput.value;
       this.targetInput.checked = target === "_blank";
       this.removeButton.hidden = !canRemove;
+      const requestId = ++this._nextRequestId;
+      this._requestId = requestId;
       const answer = new Promise((resolve) => {
         this._resolve = resolve;
       });
@@ -3842,8 +3847,9 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
       return answer;
     }
     cancel() {
+      const requestId = this._requestId;
       this.panel.close("cancel", false);
-      this._settle(null);
+      this._settle(null, requestId);
     }
     destroy() {
       this._settle(null);
@@ -3883,18 +3889,20 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
       this.textInput.value = selection.text;
     }
     _closePicker() {
+      const controller = this._pickerController;
+      if (!controller)
+        return;
       const cleanup = this._pickerCleanup;
       this._pickerCleanup = null;
       this._pickerContains = null;
-      this._pickerController?.abort();
       this._pickerController = null;
+      this.pickerContainer.replaceChildren();
+      this.pickerContainer.hidden = true;
+      controller.abort();
       try {
         cleanup?.();
       } catch (error) {
         this._reportError(error);
-      } finally {
-        this.pickerContainer.replaceChildren();
-        this.pickerContainer.hidden = true;
       }
     }
     _apply() {
@@ -3907,12 +3915,16 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
       this._submit(result);
     }
     _submit(value) {
+      const requestId = this._requestId;
       this.panel.close("submit", false);
-      this._settle(value);
+      this._settle(value, requestId);
     }
-    _settle(value) {
+    _settle(value, requestId = this._requestId) {
+      if (requestId !== this._requestId)
+        return;
       const resolve = this._resolve;
       this._resolve = null;
+      this._requestId = 0;
       resolve?.(value);
     }
   }

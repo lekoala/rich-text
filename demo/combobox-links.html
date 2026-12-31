@@ -175,6 +175,12 @@
         },
       });
 
+      // Combobox consumes Enter only when it commits an active suggestion. Prevent the remaining Enter keydowns
+      // from implicitly submitting the host form while the link panel is open.
+      box.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.defaultPrevented && !event.isComposing) event.preventDefault();
+      });
+
       source.addEventListener("combobox:select", (event) => {
         const item = event.detail.item;
         // An existing selection keeps its own label; the CMS title is only a useful default for new links.
@@ -211,7 +217,7 @@
     });
     document.querySelector("#note-form").addEventListener("reset", () => {
       entries.textContent = "Submit the form to inspect entries.";
-      queueMicrotask(render);
+      setTimeout(render, 0);
     });
   </script>
 </body>

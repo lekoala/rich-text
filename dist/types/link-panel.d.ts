@@ -40,6 +40,8 @@ export declare class LinkPanel {
     removeButton: HTMLButtonElement;
     /** @type {((value: import("./rich-text.js").LinkRequestResult | null) => void) | null} */
     _resolve: ((value: import("./rich-text.js").LinkRequestResult | null) => void) | null;
+    _nextRequestId: number;
+    _requestId: number;
     _initialText: string;
     _renderPicker: import("./rich-text.js").LinkPickerRenderer | null;
     _reportError: (error: unknown) => void;
@@ -84,7 +86,10 @@ export declare class LinkPanel {
     _apply(): void;
     /** @param {import("./rich-text.js").LinkRequestResult} value */
     _submit(value: import("./rich-text.js").LinkRequestResult): void;
-    /** @param {import("./rich-text.js").LinkRequestResult | null} value */
-    _settle(value: import("./rich-text.js").LinkRequestResult | null): void;
+    /**
+     * @param {import("./rich-text.js").LinkRequestResult | null} value
+     * @param {number} [requestId]
+     */
+    _settle(value: import("./rich-text.js").LinkRequestResult | null, requestId?: number): void;
 }
 //# sourceMappingURL=link-panel.d.ts.map
