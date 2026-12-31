@@ -284,8 +284,10 @@ renderLinkPicker({ container, href, text, select, signal }) {
 }
 ```
 
-`select` only writes the panel fields; it does not apply the link. Direct URL entry remains available. A picker
-selection after the opening has ended is ignored. A picker cleanup failure is reported with `richtext:linkerror`
+`select` only writes the panel fields; it does not apply the link. Its optional `text` is a default rather than a
+replacement: it fills an empty text field and may be updated by a later picker selection, but it never replaces text
+already selected or typed by the user. Direct URL entry remains available. A picker selection after the opening has
+ended is ignored. A picker cleanup failure is reported with `richtext:linkerror`
 without interrupting the panel's closing or cancellation. This seam is deliberately narrow and provider-agnostic: it is
 not a plugin registry, and rich-text remains ignorant of any combobox, media library or CMS API. It belongs to the
 built-in panel; a custom `requestLink` replaces that panel and therefore owns picker composition itself.
@@ -308,18 +310,44 @@ box.configure({
 });
 
 source.addEventListener("combobox:select", (event) => {
-  // Keep existing selected text; use the CMS title only as the default label for a new link.
-  select(
-    text.trim()
-      ? { href: event.detail.item.value }
-      : { href: event.detail.item.value, text: event.detail.item.label },
-  );
+  select({ href: event.detail.item.value, text: event.detail.item.label });
 });
 ```
 
 The same `signal` is passed to `fetch`, so a newer search, closing the picker or disposing the panel cannot fill
 stale results. The URL input remains free-form: picking a CMS page is an enrichment, never a requirement. When text was
-already selected, the recipe preserves it instead of replacing it with the CMS title.
+already selected or typed, the panel preserves it instead of replacing it with the CMS title.
+
+#### Recipe: document upload links with Dropzone
+
+`demo/upload-links.html` is the complete runnable recipe. `dropzone` is only a devDependency/demo asset: rich-text
+does not depend on it, know about it or reimplement file selection, progress, cancellation or upload errors. The
+essential integration is deliberately small:
+
+```js
+const dropzone = new Dropzone(element, {
+  url: "/api/documents",
+  maxFiles: 1,
+  hiddenInputContainer: container, // keeps Dropzone's generated input inside the picker lifecycle
+});
+
+dropzone.on("success", (file, response) => {
+  if (signal.aborted) return;
+  select({ href: response.url, text: response.filename ?? file.name });
+});
+
+return {
+  cleanup() {
+    dropzone.destroy(); // aborts in-flight uploads and removes generated inputs
+  },
+};
+```
+
+The server endpoint returns JSON such as `{ "url": "/documents/123/report.pdf", "filename": "report.pdf" }`.
+`select` only fills the standard panel fields: the user can still edit the URL or text, cancel, or apply the link
+normally. The generated file input has no `name`, so it is not submitted with the host form. In production, the
+server owns the retention policy for files whose upload completed but whose link was never applied. The demo's
+in-memory `/demo-upload` endpoint exists only in the local test server; static GitHub Pages cannot persist uploads.
 
 ## Toolbar
 
@@ -607,6 +635,8 @@ Locally, run `bun run dev`, then open `http://127.0.0.1:4174/`:
 - `demo/actual.html` — the same component inside Actual CSS: theme picker, bridge, composer, states;
 - `demo/combobox-links.html` — internal-link search in the standard link panel with `@lekoala/combobox` (run
   `bun run sync` first so `demo/vendor/` assets exist);
+- `demo/upload-links.html` — document upload in the standard link panel with Dropzone (run `bun run sync` first;
+  the local test server provides its in-memory upload endpoint);
 - [`demo/writing-assistant.html`](https://lekoala.github.io/rich-text/demo/writing-assistant.html) — isolated writing
   assistant with French sample text and model availability (uses the standalone bundle; run
   `bun run sync` after source changes).

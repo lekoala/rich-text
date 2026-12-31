@@ -32,6 +32,7 @@ const options: RichTextOptions = {
   linkLabels: frenchLinkLabels,
   renderLinkPicker({ container, text, select, signal }: LinkPickerContext) {
     container.append(document.createElement("span"));
+    void text;
     select({ href: "/docs", text: "Documentation" });
     signal.addEventListener("abort", () => undefined);
     const handle: LinkPickerHandle = { cleanup: () => undefined };

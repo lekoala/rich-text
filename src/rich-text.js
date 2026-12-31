@@ -63,7 +63,7 @@ import { sanitizeToDOMFragment } from "./sanitize.js";
  *
  * @typedef {Object} LinkPickerSelection
  * @property {string} href URL selected by the picker.
- * @property {string} [text] Optional display text written to the panel.
+ * @property {string} [text] Optional default display text. It does not replace text selected or typed by the user.
  *
  * @typedef {Object} LinkPickerContext
  * @property {HTMLElement} container Empty container inside the link panel. It is emptied after every close.

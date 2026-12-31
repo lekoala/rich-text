@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -21,12 +22,77 @@ const IMPORT_MAP = `<script type="importmap">${JSON.stringify({
   },
 })}</script>`;
 
+const uploads = new Map();
+
+async function readBody(request) {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
+
+function parseMultipartFile(body, contentType) {
+  const boundaryMatch = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType);
+  const boundary = boundaryMatch?.[1] ?? boundaryMatch?.[2];
+  if (!boundary) return null;
+  const marker = `--${boundary}`;
+  const latin = body.toString("latin1");
+  const start = latin.indexOf(marker);
+  if (start < 0) return null;
+  const headerEnd = latin.indexOf("\r\n\r\n", start);
+  if (headerEnd < 0) return null;
+  const headers = Buffer.from(latin.slice(start, headerEnd), "latin1").toString("utf8");
+  const filename = /filename="([^"]*)"/i.exec(headers)?.[1];
+  const type = /content-type:\s*([^\r\n]+)/i.exec(headers)?.[1]?.trim() || "application/octet-stream";
+  const contentStart = headerEnd + 4;
+  const contentEnd = latin.indexOf(`\r\n${marker}`, contentStart);
+  if (!filename || contentEnd < 0) return null;
+  return {
+    filename: path.basename(filename.replaceAll("\\", "/")),
+    type,
+    data: Buffer.from(latin.slice(contentStart, contentEnd), "latin1"),
+  };
+}
+
 createServer(async (request, response) => {
   const url = new URL(request.url, `http://${request.headers.host}`);
   // Redirect rather than serve in place, so the demo's relative imports resolve from /demo/.
   if (url.pathname === "/" || url.pathname === "/demo" || url.pathname === "/demo/") {
     return response.writeHead(302, { Location: "/demo/index.html" }).end();
   }
+  if (url.pathname === "/demo-upload" && request.method === "POST") {
+    let body;
+    try {
+      body = await readBody(request);
+    } catch {
+      // The client aborted the upload, so there is no response to send.
+      return;
+    }
+    const file = parseMultipartFile(body, request.headers["content-type"] ?? "");
+    if (!file)
+      return response
+        .writeHead(400, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ error: "Missing upload" }));
+    const delay = Math.min(Number(url.searchParams.get("delay") || 0), 1000);
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    const id = randomUUID();
+    uploads.set(id, file);
+    return response.writeHead(201, { "Content-Type": "application/json" }).end(
+      JSON.stringify({
+        url: `/demo-upload/${id}/${encodeURIComponent(file.filename)}`,
+        filename: file.filename,
+        size: file.data.length,
+      }),
+    );
+  }
+  const uploadMatch = /^\/demo-upload\/([0-9a-f-]{36})\//.exec(url.pathname);
+  if (uploadMatch && request.method === "GET") {
+    const file = uploads.get(uploadMatch[1]);
+    if (!file) return response.writeHead(404).end("Not found");
+    return response
+      .writeHead(200, { "Content-Type": file.type, "Content-Length": file.data.length })
+      .end(file.data);
+  }
+
   const pathname = url.pathname;
   const file = path.resolve(root, `.${pathname}`);
   if (!file.startsWith(root + path.sep)) return response.writeHead(403).end("Forbidden");

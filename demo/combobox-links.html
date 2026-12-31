@@ -140,7 +140,7 @@
       });
     }
 
-    function pagePicker({ container, text, select }) {
+    function pagePicker({ container, select }) {
       const field = document.createElement("div");
       field.className = "rt-panel-field";
       const caption = document.createElement("span");
@@ -183,8 +183,8 @@
 
       source.addEventListener("combobox:select", (event) => {
         const item = event.detail.item;
-        // An existing selection keeps its own label; the CMS title is only a useful default for new links.
-        select(text.trim() ? { href: item.value } : { href: item.value, text: item.label });
+        // The panel treats picker text as a default: existing or user-entered text is preserved.
+        select({ href: item.value, text: item.label });
       });
 
       return {

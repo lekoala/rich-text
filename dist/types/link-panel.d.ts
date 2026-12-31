@@ -43,6 +43,8 @@ export declare class LinkPanel {
     _nextRequestId: number;
     _requestId: number;
     _initialText: string;
+    /** @type {string | null} */
+    _pickerText: string | null;
     _renderPicker: import("./rich-text.js").LinkPickerRenderer | null;
     _reportError: (error: unknown) => void;
     /** @type {AbortController | null} */
