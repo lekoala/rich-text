@@ -3638,6 +3638,76 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
     return svg;
   }
 
+  // src/link-edit.js
+  function editedLinkForRange(range) {
+    const node = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+    const link = node?.closest("a") ?? null;
+    if (!link)
+      return null;
+    if (range.collapsed || link.contains(range.startContainer) && link.contains(range.endContainer))
+      return link;
+    return null;
+  }
+  function selectionIncludesMention(range) {
+    return Boolean(range.cloneContents().querySelector("[data-rt-mention]"));
+  }
+  function linkTargetFingerprint(range, link) {
+    const doc = range.startContainer.ownerDocument ?? document;
+    const contents = doc.createElement("div");
+    contents.append(range.cloneContents());
+    const target = link ? link.outerHTML : contents.innerHTML;
+    return [target, range.startContainer.textContent, range.endContainer.textContent].join("\x00");
+  }
+  function applyLinkEdit(editor, result, range, root, link) {
+    const doc = root.ownerDocument;
+    if (link) {
+      editor.saveUndoState(range);
+      applyLinkAttributes(link, result.href, result.target, true);
+      if (result.text != null) {
+        link.textContent = result.text;
+        if (link.parentNode) {
+          const after = doc.createRange();
+          after.setStartAfter(link);
+          after.collapse(true);
+          editor.setSelection(after);
+        }
+      }
+      return;
+    }
+    const anchor = doc.createElement("a");
+    applyLinkAttributes(anchor, result.href, result.target, false);
+    if (range.collapsed) {
+      anchor.textContent = result.text ?? result.href;
+      editor.saveUndoState(range);
+      editor.insertElement(anchor);
+      return;
+    }
+    if (result.text != null) {
+      anchor.textContent = result.text;
+      editor.insertHTML(anchor.outerHTML);
+      return;
+    }
+    const { href: _href, ...attributes } = attributeMap(anchor);
+    editor.makeLink(result.href, attributes);
+  }
+  function applyLinkAttributes(link, href, target, preserveTarget) {
+    link.setAttribute("href", href);
+    const current = normalizeLinkTarget(link.getAttribute("target"));
+    const next = target === undefined ? preserveTarget ? current : "" : normalizeLinkTarget(target);
+    if (next)
+      link.setAttribute("target", next);
+    else
+      link.removeAttribute("target");
+    const rel = normalizeLinkRel(link.getAttribute("rel"), next);
+    if (rel)
+      link.setAttribute("rel", rel);
+    else
+      link.removeAttribute("rel");
+  }
+  function attributeMap(link) {
+    return Object.fromEntries([...link.attributes].map((attribute) => [attribute.name, attribute.value]));
+  }
+
   // src/link-panel.js
   init_panel();
   var DEFAULT_LABELS = {
@@ -6707,6 +6777,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         return;
       switch (event.type) {
         case "input": {
+          if (this._linkRequestController)
+            this._cancelLinkRequest();
           const before = this.source.value;
           this._syncFromEditor(true);
           if (this.source.value !== before)
@@ -7129,11 +7201,11 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       const { startContainer, endContainer } = range;
       const node = startContainer instanceof Element ? startContainer : startContainer.parentElement;
       const link = node?.closest("a") ?? null;
-      const editsLink = Boolean(link && (range.collapsed || link.contains(range.startContainer) && link.contains(range.endContainer)));
-      const editedLink = editsLink ? link : null;
+      const editedLink = editedLinkForRange(range);
       const href = editedLink?.getAttribute("href") ?? "";
       const target = normalizeLinkTarget(editedLink?.getAttribute("target"));
       const text = editedLink ? editedLink.textContent ?? "" : editor.getSelectedText();
+      const fingerprint = linkTargetFingerprint(range, editedLink);
       this._linkRequestController?.abort();
       const controller = new AbortController;
       this._linkRequestController = controller;
@@ -7175,6 +7247,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         return;
       if (link && (!link.isConnected || !this.surface.contains(link)))
         return;
+      if (linkTargetFingerprint(range, editedLink) !== fingerprint)
+        return;
       editor.focus();
       editor.setSelection(range);
       const value = next.href;
@@ -7186,74 +7260,22 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         return;
       }
       if (!value) {
-        if (editsLink && link && range.collapsed) {
+        if (editedLink && range.collapsed) {
           const whole = this.source.ownerDocument.createRange();
-          whole.selectNodeContents(link);
+          whole.selectNodeContents(editedLink);
           editor.setSelection(whole);
         }
         editor.removeLink();
         return;
       }
-      this._applyLinkEdit(next, range, editsLink ? link : null);
-    }
-    _applyLinkEdit(result, range, link) {
-      const editor = this.squire;
-      const doc = this.source.ownerDocument;
-      editor.saveUndoState(range);
-      let applied;
-      let collapseAfter = false;
-      if (link) {
-        applied = link;
-        applyLinkAttributes(applied, result.href, result.target, true);
-        if (result.text != null) {
-          applied.textContent = result.text;
-          collapseAfter = true;
-        }
-      } else {
-        applied = doc.createElement("a");
-        applyLinkAttributes(applied, result.href, result.target, false);
-        if (range.collapsed) {
-          applied.textContent = result.text ?? result.href;
-          range.insertNode(applied);
-        } else {
-          const segments = inlineSelectionSegments(range, this.surface);
-          let insertionRange = null;
-          let lastRange = null;
-          const touchedBlocks = new Set;
-          for (const segment of segments) {
-            if (segment.block)
-              touchedBlocks.add(segment.block);
-            const selectedRange = segment.range;
-            const fragment = selectedRange.extractContents();
-            lastRange = selectedRange;
-            if (result.text != null) {
-              insertionRange ??= selectedRange.cloneRange();
-              continue;
-            }
-            unwrapFragmentLinks(fragment);
-            const links = wrapFragmentInLinks(fragment, result, doc);
-            selectedRange.insertNode(fragment);
-            if (links.length)
-              applied = links.at(-1) ?? applied;
-          }
-          if (result.text != null) {
-            applied.textContent = result.text;
-            (insertionRange ?? range).insertNode(applied);
-          } else if (!applied.isConnected) {
-            applied.textContent = result.href;
-            (lastRange ?? range).insertNode(applied);
-          }
-          for (const block of touchedBlocks)
-            removeEmptyEditableBlocks(block, this.surface);
-        }
-        collapseAfter = true;
+      if (!editedLink && selectionIncludesMention(range)) {
+        this.source.dispatchEvent(new CustomEvent("richtext:linkerror", {
+          bubbles: true,
+          detail: { reason: "mention", href: value }
+        }));
+        return;
       }
-      if (collapseAfter && applied.parentNode) {
-        const after = doc.createRange();
-        after.setStartAfter(applied);
-        after.collapse(true);
-        editor.setSelection(after);
-      }
+      applyLinkEdit(editor, next, range, this.surface, editedLink);
     }
     _updateToolbarState() {
       const buttons = this.toolbar.querySelectorAll("button[data-command]");
@@ -7488,9 +7510,11 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       const href = match[1] ? /^https?:/i.test(match[1]) ? match[1] : `http://${match[1]}` : `mailto:${match[0]}`;
       if (!isSafeHref(href))
         return;
+      if (!editedLinkForRange(range) && selectionIncludesMention(range))
+        return;
       event.preventDefault();
       event.stopPropagation();
-      this.squire.makeLink(href);
+      applyLinkEdit(this.squire, { href }, range, this.surface, editedLinkForRange(range));
     }
     _selectWholeMentions() {
       const range = this.squire.getSelection();
@@ -7761,110 +7785,6 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       result.target = answer.target;
     }
     return result;
-  }
-  function applyLinkAttributes(link, href, target, preserveTarget) {
-    link.setAttribute("href", href);
-    const current = normalizeLinkTarget(link.getAttribute("target"));
-    const next = target === undefined ? preserveTarget ? current : "" : normalizeLinkTarget(target);
-    if (next)
-      link.setAttribute("target", next);
-    else
-      link.removeAttribute("target");
-    const rel = normalizeLinkRel(link.getAttribute("rel"), next);
-    if (rel)
-      link.setAttribute("rel", rel);
-    else
-      link.removeAttribute("rel");
-  }
-  function unwrapFragmentLinks(fragment) {
-    for (const link of [...fragment.querySelectorAll("a")])
-      link.replaceWith(...link.childNodes);
-  }
-  var LINK_STRUCTURES = /^(?:P|LI|BLOCKQUOTE|UL|OL|DIV)$/;
-  var LINK_BLOCKS = /^(?:P|LI|BLOCKQUOTE|DIV)$/;
-  function inlineSelectionSegments(selection, root) {
-    const doc = root.ownerDocument;
-    const segments = [];
-    const collect = (container, block) => {
-      let run = [];
-      const flush = () => {
-        if (!run.length)
-          return;
-        const range = doc.createRange();
-        range.setStartBefore(run[0]);
-        range.setEndAfter(run[run.length - 1]);
-        const intersected = intersectInlineRange(selection, range);
-        if (intersected)
-          segments.push({ range: intersected, block });
-        run = [];
-      };
-      for (const child of container.childNodes) {
-        if (child instanceof Element && LINK_STRUCTURES.test(child.nodeName)) {
-          flush();
-          collect(child, LINK_BLOCKS.test(child.nodeName) ? child : block);
-        } else {
-          run.push(child);
-        }
-      }
-      flush();
-    };
-    collect(root, null);
-    return segments;
-  }
-  function intersectInlineRange(selection, segment) {
-    if (selection.comparePoint(segment.startContainer, segment.startOffset) === 1)
-      return null;
-    if (selection.comparePoint(segment.endContainer, segment.endOffset) === -1)
-      return null;
-    const range = segment.cloneRange();
-    if (selection.comparePoint(segment.startContainer, segment.startOffset) === -1) {
-      range.setStart(selection.startContainer, selection.startOffset);
-    }
-    if (selection.comparePoint(segment.endContainer, segment.endOffset) === 1) {
-      range.setEnd(selection.endContainer, selection.endOffset);
-    }
-    return range.collapsed ? null : range;
-  }
-  function removeEmptyEditableBlocks(block, root) {
-    let current = block;
-    while (current !== root && root.contains(current)) {
-      const empty = !(current.textContent ?? "").replace(/[\s\u200B]+/g, "") && !current.querySelector("br, [data-rt-mention]");
-      if (!empty)
-        return;
-      const parent = current.parentElement;
-      current.remove();
-      current = parent?.closest("p, li, blockquote, ul, ol") ?? root;
-    }
-  }
-  function wrapFragmentInLinks(fragment, result, doc) {
-    const links = [];
-    const wrapLevel = (parent) => {
-      let run = [];
-      const flush = () => {
-        if (!run.length)
-          return;
-        const meaningful = run.some((node) => node.nodeType === 1 || node.textContent?.trim());
-        if (meaningful) {
-          const link = doc.createElement("a");
-          applyLinkAttributes(link, result.href, result.target, false);
-          parent.insertBefore(link, run[0]);
-          link.append(...run);
-          links.push(link);
-        }
-        run = [];
-      };
-      for (const child of [...parent.childNodes]) {
-        if (child instanceof Element && LINK_STRUCTURES.test(child.nodeName)) {
-          flush();
-          wrapLevel(child);
-        } else {
-          run.push(child);
-        }
-      }
-      flush();
-    };
-    wrapLevel(fragment);
-    return links;
   }
   function suggestionLabel(provider, item) {
     return String(provider.getLabel?.(item) ?? item?.label ?? item?.name ?? item ?? "");

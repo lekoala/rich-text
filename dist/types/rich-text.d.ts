@@ -299,15 +299,6 @@ export declare class RichText {
      */
     _requestLinkWithPanel(context: LinkRequestContext): Promise<LinkRequestResult | null>;
     _toggleLink(): Promise<void>;
-    /**
-     * Apply a link insertion/edit as one undoable document mutation. Direct DOM mutation is deliberate here:
-     * Squire's format commands wrap each text node separately, which would put anchors inside atomic mentions
-     * or split a rich link; `saveUndoState` is Squire's documented checkpoint for this kind of edit.
-     * @param {LinkRequestResult} result already normalized and validated
-     * @param {Range} range live selection captured with the request
-     * @param {HTMLAnchorElement | null} link existing link edited as a whole
-     */
-    _applyLinkEdit(result: LinkRequestResult, range: Range, link: HTMLAnchorElement | null): void;
     _updateToolbarState(): void;
     /** @param {string} html */
     _setEditorHTML(html: string): void;
