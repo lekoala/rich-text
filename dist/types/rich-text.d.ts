@@ -46,6 +46,44 @@ export type ToolbarButtonOverride = {
      */
     content?: string | (() => Node);
 };
+export type LinkRequestContext = {
+    /**
+     * Current link URL, or an empty string when creating a link.
+     */
+    href: string;
+    /**
+     * Current link text or selected text.
+     */
+    text: string;
+    /**
+     * Current link target (`_self` means no target).
+     */
+    target: "_self" | "_blank";
+    /**
+     * Whether an existing link can be removed.
+     */
+    canRemove: boolean;
+    /**
+     * Aborted when the request becomes stale.
+     */
+    signal: AbortSignal;
+    richText: RichText;
+};
+export type LinkRequestResult = {
+    /**
+     * URL to apply. An empty string removes the link.
+     */
+    href: string;
+    /**
+     * Replacement plain text. Omit it to preserve rich text or use the URL as text.
+     */
+    text?: string;
+    /**
+     * `_self` removes the target; omit it to preserve an edited target.
+     */
+    target?: "_self" | "_blank";
+};
+export type LinkRequestAnswer = string | LinkRequestResult | null | undefined;
 export type RichTextOptions = {
     /**
      * Commands in order; `|` separates groups and `||` moves
@@ -65,11 +103,11 @@ export type RichTextOptions = {
      */
     suggestionsLabel?: string;
     suggestions?: SuggestionProvider[];
-    requestLink?: (context: {
-        href: string;
-        text: string;
-        richText: RichText;
-    }) => string | null | Promise<string | null>;
+    requestLink?: (context: LinkRequestContext) => LinkRequestAnswer | Promise<LinkRequestAnswer>;
+    /**
+     * Visible and accessible link-panel labels.
+     */
+    linkLabels?: Partial<import("./link-panel.js").LinkLabels>;
     /**
      * Visible and accessible writing-assistant labels.
      */
@@ -87,7 +125,8 @@ export declare class RichText {
      * toolbarLabel: string,
      * suggestionsLabel: string,
      * suggestions: SuggestionProvider[],
-     * requestLink: (context: { href: string, text: string, richText: RichText }) => string | null | Promise<string | null>,
+     * requestLink: (context: LinkRequestContext) => LinkRequestAnswer | Promise<LinkRequestAnswer>,
+     * linkLabels: Partial<import("./link-panel.js").LinkLabels>,
      * writingAssistantLabels: Partial<import("./writing-assistant.js").WritingAssistantLabels>,
      * }} */
     options: {
@@ -96,11 +135,8 @@ export declare class RichText {
         toolbarLabel: string;
         suggestionsLabel: string;
         suggestions: SuggestionProvider[];
-        requestLink: (context: {
-            href: string;
-            text: string;
-            richText: RichText;
-        }) => string | null | Promise<string | null>;
+        requestLink: (context: LinkRequestContext) => LinkRequestAnswer | Promise<LinkRequestAnswer>;
+        linkLabels: Partial<import("./link-panel.js").LinkLabels>;
         writingAssistantLabels: Partial<import("./writing-assistant.js").WritingAssistantLabels>;
     };
     _controller: AbortController;
@@ -111,6 +147,8 @@ export declare class RichText {
     /** @type {HTMLFormElement | null} */
     _form: HTMLFormElement | null;
     _linkRequest: number;
+    /** @type {AbortController | null} */
+    _linkRequestController: AbortController | null;
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     _resetTimer: ReturnType<typeof setTimeout> | undefined;
     _resetPending: boolean;
@@ -256,11 +294,20 @@ export declare class RichText {
     /**
      * Default asynchronous link UI. The answer still goes through the same stale-request and href policy as a
      * custom `requestLink` integration.
-     * @param {string} href
-     * @returns {Promise<string | null>}
+     * @param {LinkRequestContext} context
+     * @returns {Promise<LinkRequestResult | null>}
      */
-    _requestLinkWithPanel(href: string): Promise<string | null>;
+    _requestLinkWithPanel(context: LinkRequestContext): Promise<LinkRequestResult | null>;
     _toggleLink(): Promise<void>;
+    /**
+     * Apply a link insertion/edit as one undoable document mutation. Direct DOM mutation is deliberate here:
+     * Squire's format commands wrap each text node separately, which would put anchors inside atomic mentions
+     * or split a rich link; `saveUndoState` is Squire's documented checkpoint for this kind of edit.
+     * @param {LinkRequestResult} result already normalized and validated
+     * @param {Range} range live selection captured with the request
+     * @param {HTMLAnchorElement | null} link existing link edited as a whole
+     */
+    _applyLinkEdit(result: LinkRequestResult, range: Range, link: HTMLAnchorElement | null): void;
     _updateToolbarState(): void;
     /** @param {string} html */
     _setEditorHTML(html: string): void;

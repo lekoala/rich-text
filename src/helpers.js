@@ -150,6 +150,34 @@ export function isSafeHref(href) {
   }
 }
 
+const LINK_REL_TOKENS = ["noopener", "noreferrer", "nofollow", "ugc", "sponsored"];
+
+/**
+ * Normalize a link target to the supported vocabulary. `_self` is the absence of a target.
+ * @param {string | null | undefined} target
+ * @returns {"" | "_blank"}
+ */
+export function normalizeLinkTarget(target) {
+  return target === "_blank" ? "_blank" : "";
+}
+
+/**
+ * Keep the supported rel tokens in canonical order and protect `_blank` links against reverse tabnabbing.
+ * @param {string | null | undefined} rel
+ * @param {"" | "_blank"} target
+ * @returns {string}
+ */
+export function normalizeLinkRel(rel, target) {
+  const tokens = new Set(
+    String(rel ?? "")
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((token) => LINK_REL_TOKENS.includes(token)),
+  );
+  if (target === "_blank") tokens.add("noopener");
+  return LINK_REL_TOKENS.filter((token) => tokens.has(token)).join(" ");
+}
+
 /**
  * @param {HTMLElement} root
  * @returns {boolean}

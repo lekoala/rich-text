@@ -7,4 +7,8 @@ export { defineRichText, RichTextElement } from "./rich-text-element.js";
 /** @typedef {import("./rich-text.js").SuggestionContext} SuggestionContext */
 /** @typedef {import("./rich-text.js").SuggestionInsert} SuggestionInsert */
 /** @typedef {import("./rich-text.js").ToolbarButtonOverride} ToolbarButtonOverride */
+/** @typedef {import("./rich-text.js").LinkRequestContext} LinkRequestContext */
+/** @typedef {import("./rich-text.js").LinkRequestResult} LinkRequestResult */
+/** @typedef {import("./rich-text.js").LinkRequestAnswer} LinkRequestAnswer */
+/** @typedef {import("./link-panel.js").LinkLabels} LinkLabels */
 /** @typedef {import("./writing-assistant.js").WritingAssistantLabels} WritingAssistantLabels */

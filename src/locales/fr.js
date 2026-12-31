@@ -21,3 +21,14 @@ export default {
   activationClose: "Fermer",
   activationProgress: "Téléchargement du modèle linguistique… {percent}%",
 };
+
+/** @type {import("../link-panel.js").LinkLabels} */
+export const linkLabels = {
+  title: "Lien",
+  url: "Adresse",
+  text: "Texte",
+  newTab: "Nouvel onglet",
+  remove: "Supprimer",
+  cancel: "Annuler",
+  apply: "Appliquer",
+};

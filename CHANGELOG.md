@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Enrich the default link panel with display text, an “Open in new tab” checkbox and `linkLabels` localization.
+- Extend `requestLink` with `target`, `canRemove` and an abort `signal`, and accept structured
+  `{ href, text?, target? }` answers while preserving legacy string/cancellation semantics. Link edits can now
+  update URL or target without flattening rich inline content; explicit replacement text remains plain text.
+- Normalize link `target`/`rel` through the mandatory sanitizer: only `_blank` is serialized as a target,
+  `_blank` forces `noopener`, and `rel` is limited to `noopener`, `noreferrer`, `nofollow`, `ugc` and `sponsored`.
 - Simplify writing-assistant activation: declaring the `ai` toolbar command is now the only opt-in. Remove the
   `writingAssistant` option, the `"auto"`/`"native"` modes and Grammit-specific DOM detection; external writing
   assistants no longer affect the `LanguageModel` assistant.

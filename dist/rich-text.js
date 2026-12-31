@@ -531,8 +531,8 @@
 
   // src/writing-assistant.js
   function mergeLabels(overrides) {
-    const labels = { ...DEFAULT_LABELS };
-    for (const key of Object.keys(DEFAULT_LABELS)) {
+    const labels = { ...DEFAULT_LABELS2 };
+    for (const key of Object.keys(DEFAULT_LABELS2)) {
       const value = overrides[key];
       if (typeof value === "string")
         labels[key] = value;
@@ -1358,7 +1358,7 @@ ${html}`, {
 Return only the transformed HTML fragment: no explanation, markdown, code fence or wrapper document.
 Preserve the existing tags, block structure, links and attributes as much as the instruction allows.
 Never remove or alter spans with data-rt-mention or their data-id attributes.
-For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS;
+For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS2;
   var init_writing_assistant = __esm(() => {
     init_panel();
     INSTRUCTIONS = {
@@ -1367,7 +1367,7 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS;
       shorten: "Shorten the text while preserving its essential meaning.",
       expand: "Expand the text with relevant detail while preserving its meaning and tone."
     };
-    DEFAULT_LABELS = Object.freeze({
+    DEFAULT_LABELS2 = Object.freeze({
       menuLabel: "Writing assistant actions",
       proofread: "Proofread",
       rewrite: "Rewrite",
@@ -3565,6 +3565,16 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS;
       return false;
     }
   }
+  var LINK_REL_TOKENS = ["noopener", "noreferrer", "nofollow", "ugc", "sponsored"];
+  function normalizeLinkTarget(target) {
+    return target === "_blank" ? "_blank" : "";
+  }
+  function normalizeLinkRel(rel, target) {
+    const tokens = new Set(String(rel ?? "").toLowerCase().split(/\s+/).filter((token) => LINK_REL_TOKENS.includes(token)));
+    if (target === "_blank")
+      tokens.add("noopener");
+    return LINK_REL_TOKENS.filter((token) => tokens.has(token)).join(" ");
+  }
   function isEditorEmpty(root) {
     if (root.querySelector("[data-rt-mention]"))
       return false;
@@ -3630,15 +3640,30 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS;
 
   // src/link-panel.js
   init_panel();
+  var DEFAULT_LABELS = {
+    title: "Link",
+    url: "URL",
+    text: "Text",
+    newTab: "Open in new tab",
+    remove: "Remove",
+    cancel: "Cancel",
+    apply: "Apply"
+  };
 
   class LinkPanel {
-    constructor(parent) {
+    constructor(parent, labels = {}) {
       const doc = parent.ownerDocument;
+      const text = { ...DEFAULT_LABELS };
+      for (const key of Object.keys(DEFAULT_LABELS)) {
+        const value = labels[key];
+        if (typeof value === "string")
+          text[key] = value;
+      }
       this.panel = new AnchoredPanel({
         document: doc,
         parent,
         className: "rt-panel rt-link-panel",
-        label: "Link",
+        label: text.title,
         onClose: (reason) => {
           if (reason !== "submit")
             this._settle(null);
@@ -3646,14 +3671,14 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS;
       });
       const title = doc.createElement("div");
       title.className = "rt-panel-title";
-      title.textContent = "Link";
+      title.textContent = text.title;
       this.form = doc.createElement("div");
       this.form.className = "rt-panel-form";
-      const field = doc.createElement("label");
-      field.className = "rt-panel-field";
-      const label = doc.createElement("span");
-      label.className = "rt-panel-label";
-      label.textContent = "URL";
+      const urlField = doc.createElement("label");
+      urlField.className = "rt-panel-field";
+      const urlLabel = doc.createElement("span");
+      urlLabel.className = "rt-panel-label";
+      urlLabel.textContent = text.url;
       this.input = doc.createElement("input");
       this.input.className = "rt-panel-input";
       this.input.type = "text";
@@ -3662,40 +3687,63 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS;
       this.input.spellcheck = false;
       this.input.placeholder = "https://";
       this.input.dataset.panelInitialFocus = "";
-      field.append(label, this.input);
+      urlField.append(urlLabel, this.input);
+      const textField = doc.createElement("label");
+      textField.className = "rt-panel-field";
+      const textLabel = doc.createElement("span");
+      textLabel.className = "rt-panel-label";
+      textLabel.textContent = text.text;
+      this.textInput = doc.createElement("input");
+      this.textInput.className = "rt-panel-input";
+      this.textInput.type = "text";
+      this.textInput.autocomplete = "off";
+      textField.append(textLabel, this.textInput);
+      const targetField = doc.createElement("label");
+      targetField.className = "rt-panel-check";
+      this.targetInput = doc.createElement("input");
+      this.targetInput.type = "checkbox";
+      const targetLabel = doc.createElement("span");
+      targetLabel.textContent = text.newTab;
+      targetField.append(this.targetInput, targetLabel);
       const actions = doc.createElement("div");
       actions.className = "rt-panel-actions";
       this.removeButton = doc.createElement("button");
       this.removeButton.type = "button";
-      this.removeButton.textContent = "Remove";
+      this.removeButton.textContent = text.remove;
       const cancel = doc.createElement("button");
       cancel.type = "button";
-      cancel.textContent = "Cancel";
+      cancel.textContent = text.cancel;
       const apply = doc.createElement("button");
       apply.type = "button";
       apply.className = "rt-panel-primary";
-      apply.textContent = "Apply";
+      apply.textContent = text.apply;
       actions.append(this.removeButton, cancel, apply);
-      this.form.append(field, actions);
+      this.form.append(urlField, textField, targetField, actions);
       this.panel.element.append(title, this.form);
       this._resolve = null;
-      apply.addEventListener("click", () => this._submit(this.input.value));
-      this.input.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" || event.isComposing)
-          return;
-        event.preventDefault();
-        this._submit(this.input.value);
-      });
-      this.removeButton.addEventListener("click", () => this._submit(""));
+      this._initialText = "";
+      apply.addEventListener("click", () => this._apply());
+      for (const input of [this.input, this.textInput]) {
+        input.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter" || event.isComposing)
+            return;
+          event.preventDefault();
+          this._apply();
+        });
+      }
+      this.removeButton.addEventListener("click", () => this._submit({ href: "" }));
       cancel.addEventListener("click", () => this.panel.close("cancel", true));
     }
     get isOpen() {
       return this.panel.isOpen;
     }
-    request(anchor, { href, canRemove }) {
+    request(anchor, { href, text, target, canRemove }) {
       this.panel.close("reopen", false);
       this._settle(null);
       this.input.value = href;
+      this.textInput.value = text;
+      this._initialText = text;
+      this.targetInput.checked = target === "_blank";
       this.removeButton.hidden = !canRemove;
       const answer = new Promise((resolve) => {
         this._resolve = resolve;
@@ -3711,6 +3759,15 @@ For proofreading, edit text nodes only.`, INSTRUCTIONS, DEFAULT_LABELS;
     destroy() {
       this._settle(null);
       this.panel.destroy();
+    }
+    _apply() {
+      const result = {
+        href: this.input.value,
+        target: this.targetInput.checked ? "_blank" : "_self"
+      };
+      if (this.textInput.value !== this._initialText)
+        result.text = this.textInput.value;
+      this._submit(result);
     }
     _submit(value) {
       this.panel.close("submit", false);
@@ -6151,7 +6208,15 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
 
   // src/sanitize.js
   var ALLOWED_TAGS = ["p", "br", "b", "strong", "i", "em", "ul", "ol", "li", "blockquote", "a", "span"];
-  var ALLOWED_ATTRIBUTES = ["href", "title", "data-rt-mention", "data-id", "contenteditable"];
+  var ALLOWED_ATTRIBUTES = [
+    "href",
+    "target",
+    "rel",
+    "title",
+    "data-rt-mention",
+    "data-id",
+    "contenteditable"
+  ];
   var MENTION_ATTRIBUTES = ["data-rt-mention", "data-id", "contenteditable"];
   var CONTAINERS = "div, section, article, header, footer, main, aside, nav, address, figure, figcaption, center, details, " + "summary, dl, dt, dd, table, thead, tbody, tfoot, tr, h1, h2, h3, h4, h5, h6, pre";
   var BLOCKS = "p, ul, ol, li, blockquote";
@@ -6307,11 +6372,16 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   }
   function sanitizeToDOMFragment(html, editor) {
     const doc = editor.getRoot().ownerDocument;
-    const loose = purify_default.sanitize(html, { RETURN_DOM: true });
+    const loose = purify_default.sanitize(html, {
+      ADD_ATTR: ["target", "rel"],
+      ADD_URI_SAFE_ATTR: ["target"],
+      RETURN_DOM: true
+    });
     normalizeMarkup(loose);
     const sanitized = purify_default.sanitize(loose.innerHTML, {
       ALLOWED_TAGS,
       ALLOWED_ATTR: ALLOWED_ATTRIBUTES,
+      ADD_URI_SAFE_ATTR: ["target"],
       ALLOW_DATA_ATTR: false,
       RETURN_DOM_FRAGMENT: true
     });
@@ -6340,8 +6410,26 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         element.removeAttribute(name);
     }
     for (const link of [...fragment.querySelectorAll("a")]) {
-      if (!isSafeHref(link.getAttribute("href") ?? ""))
+      if (!isSafeHref(link.getAttribute("href") ?? "")) {
         link.replaceWith(...link.childNodes);
+        continue;
+      }
+      const target = normalizeLinkTarget(link.getAttribute("target"));
+      if (target)
+        link.setAttribute("target", target);
+      else
+        link.removeAttribute("target");
+      const rel = normalizeLinkRel(link.getAttribute("rel"), target);
+      if (rel)
+        link.setAttribute("rel", rel);
+      else
+        link.removeAttribute("rel");
+    }
+    for (const element of fragment.querySelectorAll("[target], [rel]")) {
+      if (element.localName !== "a") {
+        element.removeAttribute("target");
+        element.removeAttribute("rel");
+      }
     }
     return fragment;
   }
@@ -6406,6 +6494,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         suggestionsLabel: options.suggestionsLabel ?? "Suggestions",
         suggestions: options.suggestions ?? [],
         requestLink: options.requestLink ?? defaultLinkRequest,
+        linkLabels: options.linkLabels ?? {},
         writingAssistantLabels: options.writingAssistantLabels ?? {}
       };
       this._controller = new AbortController;
@@ -6413,6 +6502,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       this._fieldsetObserver = null;
       this._form = null;
       this._linkRequest = 0;
+      this._linkRequestController = null;
       this._resetTimer = undefined;
       this._resetPending = false;
       this._disposed = false;
@@ -6519,6 +6609,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       this._suggestionAbort?.abort();
       this._stopSuggestionAutoUpdate?.();
       this.#assistant?.dispose();
+      this._cancelLinkRequest();
       this.linkPanel?.destroy();
       this._controller.abort();
       this._contextController?.abort();
@@ -7009,13 +7100,15 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     }
     _cancelLinkRequest() {
       this._linkRequest += 1;
+      this._linkRequestController?.abort();
+      this._linkRequestController = null;
       this.linkPanel?.cancel();
     }
     _ensureLinkPanel() {
       if (!this.linkPanel)
-        this.linkPanel = new LinkPanel(this.shell);
+        this.linkPanel = new LinkPanel(this.shell, this.options.linkLabels);
     }
-    _requestLinkWithPanel(href) {
+    _requestLinkWithPanel(context) {
       const button = this.toolbar.querySelector('[data-command="link"]');
       if (!(button instanceof HTMLButtonElement))
         return Promise.resolve(null);
@@ -7023,8 +7116,10 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       this._closeSuggestions();
       this._ensureLinkPanel();
       return this.linkPanel.request(button, {
-        href,
-        canRemove: Boolean(href)
+        href: context.href,
+        text: context.text,
+        target: context.target,
+        canRemove: context.canRemove
       });
     }
     async _toggleLink() {
@@ -7034,12 +7129,36 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       const node = startContainer instanceof Element ? startContainer : startContainer.parentElement;
       const link = node?.closest("a") ?? null;
       const href = link?.getAttribute("href") ?? "";
-      const text = editor.getSelectedText();
+      const target = normalizeLinkTarget(link?.getAttribute("target"));
+      const editsLink = Boolean(link && (range.collapsed || link.contains(range.startContainer) && link.contains(range.endContainer)));
+      const text = editsLink && link ? link.textContent ?? "" : editor.getSelectedText();
+      this._linkRequestController?.abort();
+      const controller = new AbortController;
+      this._linkRequestController = controller;
       const request = ++this._linkRequest;
       this.linkPanel?.cancel();
+      let answer;
+      try {
+        answer = await this.options.requestLink({
+          href,
+          text,
+          target: target || "_self",
+          canRemove: Boolean(link),
+          signal: controller.signal,
+          richText: this
+        });
+      } catch (error) {
+        if (!this._disposed && request === this._linkRequest && this.editable) {
+          this.source.dispatchEvent(new CustomEvent("richtext:linkerror", { bubbles: true, detail: { error } }));
+        }
+        return;
+      } finally {
+        if (this._linkRequestController === controller)
+          this._linkRequestController = null;
+      }
       let next;
       try {
-        next = await this.options.requestLink({ href, text, richText: this });
+        next = normalizeLinkAnswer(answer);
       } catch (error) {
         if (!this._disposed && request === this._linkRequest && this.editable) {
           this.source.dispatchEvent(new CustomEvent("richtext:linkerror", { bubbles: true, detail: { error } }));
@@ -7052,25 +7171,102 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         return;
       if (!this.surface.contains(startContainer) || !this.surface.contains(endContainer))
         return;
+      if (link && (!link.isConnected || !this.surface.contains(link)))
+        return;
       editor.focus();
       editor.setSelection(range);
-      const value = next.trim();
+      const value = next.href;
       if (value && !isSafeHref(value)) {
         this.source.dispatchEvent(new CustomEvent("richtext:linkerror", {
           bubbles: true,
-          detail: { href: next }
+          detail: { href: value }
         }));
         return;
       }
-      if (link?.isConnected && this.surface.contains(link) && range.collapsed) {
-        const whole = this.source.ownerDocument.createRange();
-        whole.selectNodeContents(link);
-        editor.setSelection(whole);
-      }
-      if (value)
-        editor.makeLink(value);
-      else
+      if (!value) {
+        if (editsLink && link && range.collapsed) {
+          const whole = this.source.ownerDocument.createRange();
+          whole.selectNodeContents(link);
+          editor.setSelection(whole);
+        }
         editor.removeLink();
+        return;
+      }
+      this._applyLinkEdit(next, range, editsLink ? link : null);
+    }
+    _applyLinkEdit(result, range, link) {
+      const editor = this.squire;
+      const doc = this.source.ownerDocument;
+      editor.saveUndoState(range);
+      let applied;
+      let collapseAfter = false;
+      if (link) {
+        applied = link;
+        applyLinkAttributes(applied, result.href, result.target, true);
+        if (result.text != null) {
+          applied.textContent = result.text;
+          collapseAfter = true;
+        }
+      } else {
+        applied = doc.createElement("a");
+        applyLinkAttributes(applied, result.href, result.target, false);
+        if (range.collapsed) {
+          applied.textContent = result.text ?? result.href;
+          range.insertNode(applied);
+        } else {
+          const blocks = selectedLeafBlocks(range, this.surface);
+          if (blocks.length > 1) {
+            let insertionRange = null;
+            for (const block of blocks) {
+              const selectedRange = blockSelectionRange(block, range, doc);
+              const fragment = selectedRange.extractContents();
+              if (result.text != null) {
+                insertionRange ??= selectedRange.cloneRange();
+                continue;
+              }
+              unwrapFragmentLinks(fragment);
+              const links = wrapFragmentInLinks(fragment, result, doc);
+              selectedRange.insertNode(fragment);
+              if (links.length)
+                applied = links.at(-1) ?? applied;
+            }
+            if (result.text != null) {
+              applied.textContent = result.text;
+              (insertionRange ?? range).insertNode(applied);
+            }
+            for (const block of blocks)
+              removeEmptyEditableBlocks(block, this.surface);
+          } else {
+            const startBlock = closestEditableBlock(range.startContainer, this.surface);
+            const endBlock = closestEditableBlock(range.endContainer, this.surface);
+            const fragment = range.extractContents();
+            unwrapFragmentLinks(fragment);
+            if (result.text != null) {
+              applied.textContent = result.text;
+              range.insertNode(applied);
+            } else {
+              const links = wrapFragmentInLinks(fragment, result, doc);
+              range.insertNode(fragment);
+              applied = links.at(-1) ?? applied;
+              if (!links.length) {
+                applied.textContent = result.href;
+                range.insertNode(applied);
+              }
+            }
+            for (const block of new Set([startBlock, endBlock])) {
+              if (block)
+                removeEmptyEditableBlocks(block, this.surface);
+            }
+          }
+        }
+        collapseAfter = true;
+      }
+      if (collapseAfter && applied.parentNode) {
+        const after = doc.createRange();
+        after.setStartAfter(applied);
+        after.collapse(true);
+        editor.setSelection(after);
+      }
     }
     _updateToolbarState() {
       const buttons = this.toolbar.querySelectorAll("button[data-command]");
@@ -7552,8 +7748,118 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       }
     }
   }
-  function defaultLinkRequest({ href, richText }) {
-    return richText._requestLinkWithPanel(href);
+  function defaultLinkRequest(context) {
+    return context.richText._requestLinkWithPanel(context);
+  }
+  function normalizeLinkAnswer(answer) {
+    if (answer == null)
+      return null;
+    if (typeof answer === "string")
+      return { href: answer.trim() };
+    if (typeof answer !== "object")
+      throw new TypeError("A link answer must be a string, an object or null.");
+    if (typeof answer.href !== "string")
+      throw new TypeError("A link result requires a string href.");
+    const result = { href: answer.href.trim() };
+    if (answer.text != null) {
+      if (typeof answer.text !== "string")
+        throw new TypeError("A link result text must be a string.");
+      if (answer.text)
+        result.text = answer.text;
+    }
+    if (answer.target != null) {
+      if (answer.target !== "_self" && answer.target !== "_blank") {
+        throw new TypeError('A link result target must be "_self" or "_blank".');
+      }
+      result.target = answer.target;
+    }
+    return result;
+  }
+  function applyLinkAttributes(link, href, target, preserveTarget) {
+    link.setAttribute("href", href);
+    const current = normalizeLinkTarget(link.getAttribute("target"));
+    const next = target === undefined ? preserveTarget ? current : "" : normalizeLinkTarget(target);
+    if (next)
+      link.setAttribute("target", next);
+    else
+      link.removeAttribute("target");
+    const rel = normalizeLinkRel(link.getAttribute("rel"), next);
+    if (rel)
+      link.setAttribute("rel", rel);
+    else
+      link.removeAttribute("rel");
+  }
+  function unwrapFragmentLinks(fragment) {
+    for (const link of [...fragment.querySelectorAll("a")])
+      link.replaceWith(...link.childNodes);
+  }
+  var LINK_STRUCTURES = /^(?:P|LI|BLOCKQUOTE|UL|OL)$/;
+  function closestEditableBlock(node, root) {
+    const element = node instanceof Element ? node : node.parentElement;
+    const block = element?.closest("p, li, blockquote") ?? null;
+    return block && root.contains(block) ? block : null;
+  }
+  function selectedLeafBlocks(range, root) {
+    const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const blocks = [];
+    for (let node = walker.nextNode();node; node = walker.nextNode()) {
+      if (!(node instanceof Element))
+        continue;
+      if (!node.matches("p, li") || node.querySelector("p, li") || !range.intersectsNode(node))
+        continue;
+      blocks.push(node);
+    }
+    return blocks;
+  }
+  function blockSelectionRange(block, range, doc) {
+    const selected = doc.createRange();
+    selected.selectNodeContents(block);
+    if (block.contains(range.startContainer))
+      selected.setStart(range.startContainer, range.startOffset);
+    if (block.contains(range.endContainer))
+      selected.setEnd(range.endContainer, range.endOffset);
+    return selected;
+  }
+  function removeEmptyEditableBlocks(block, root) {
+    let current = block;
+    while (current !== root && root.contains(current)) {
+      const empty = !(current.textContent ?? "").replace(/[\s\u200B]+/g, "") && !current.querySelector("br, [data-rt-mention]");
+      if (!empty)
+        return;
+      const parent = current.parentElement;
+      current.remove();
+      current = parent?.closest("p, li, blockquote, ul, ol") ?? root;
+    }
+  }
+  function wrapFragmentInLinks(fragment, result, doc) {
+    const links = [];
+    const wrapLevel = (parent) => {
+      let run = [];
+      const flush = () => {
+        if (!run.length)
+          return;
+        const meaningful = run.some((node) => node.nodeType === 1 || node.textContent?.trim());
+        if (meaningful) {
+          const link = doc.createElement("a");
+          applyLinkAttributes(link, result.href, result.target, false);
+          parent.insertBefore(link, run[0]);
+          link.append(...run);
+          links.push(link);
+        }
+        run = [];
+      };
+      for (const child of [...parent.childNodes]) {
+        if (child instanceof Element && LINK_STRUCTURES.test(child.nodeName)) {
+          flush();
+          wrapLevel(child);
+        } else {
+          run.push(child);
+        }
+      }
+      flush();
+    };
+    wrapLevel(fragment);
+    return links;
   }
   function suggestionLabel(provider, item) {
     return String(provider.getLabel?.(item) ?? item?.label ?? item?.name ?? item ?? "");

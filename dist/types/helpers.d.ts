@@ -51,6 +51,19 @@ export declare function matchSuggestionText(textBeforeCaret: string, triggers: s
  */
 export declare function isSafeHref(href: string): boolean;
 /**
+ * Normalize a link target to the supported vocabulary. `_self` is the absence of a target.
+ * @param {string | null | undefined} target
+ * @returns {"" | "_blank"}
+ */
+export declare function normalizeLinkTarget(target: string | null | undefined): "" | "_blank";
+/**
+ * Keep the supported rel tokens in canonical order and protect `_blank` links against reverse tabnabbing.
+ * @param {string | null | undefined} rel
+ * @param {"" | "_blank"} target
+ * @returns {string}
+ */
+export declare function normalizeLinkRel(rel: string | null | undefined, target: "" | "_blank"): string;
+/**
  * @param {HTMLElement} root
  * @returns {boolean}
  */

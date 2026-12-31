@@ -21,3 +21,14 @@ export default {
   activationClose: "Close",
   activationProgress: "Downloading the language model… {percent}%",
 };
+
+/** @type {import("../link-panel.js").LinkLabels} */
+export const linkLabels = {
+  title: "Link",
+  url: "URL",
+  text: "Text",
+  newTab: "Open in new tab",
+  remove: "Remove",
+  cancel: "Cancel",
+  apply: "Apply",
+};
