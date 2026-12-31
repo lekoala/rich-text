@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Internal links with combobox — Rich text demo</title>
+  <meta name="color-scheme" content="light dark">
+  <link rel="stylesheet" href="../src/rich-text.css">
+  <link rel="stylesheet" href="./vendor/combobox.min.css">
+  <script src="./vendor/combobox.min.js"></script>
+  <style>
+    :root {
+      --page-bg: #f6f7f9;
+      --card-bg: #fff;
+      --line: #dde1e6;
+      --muted: #5c6470;
+      --accent: #2f5bd3;
+      --cb-bg: Canvas;
+      --cb-color: CanvasText;
+      --cb-picker-bg: Canvas;
+      --cb-border-color: color-mix(in srgb, CanvasText 22%, Canvas);
+      --cb-focus-color: Highlight;
+      --cb-option-active-bg: color-mix(in srgb, Highlight 14%, Canvas);
+      --cb-option-selected-bg: color-mix(in srgb, Highlight 18%, Canvas);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page-bg: #15171a;
+        --card-bg: #1d2024;
+        --line: #33383f;
+        --muted: #a2a9b3;
+        --accent: #8fb0ff;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--page-bg); color: CanvasText; font: 16px/1.5 system-ui, sans-serif; }
+    main { max-inline-size: 60rem; margin-inline: auto; padding: 2.5rem 1rem 4rem; display: grid; gap: 1.5rem; }
+    header { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; align-items: flex-start; }
+    h1 { margin: 0; font-size: 1.75rem; }
+    h2 { margin: 0 0 .25rem; font-size: 1.125rem; }
+    p { margin: 0; }
+    a { color: var(--accent); }
+    code { font-size: .9em; }
+    .muted { color: var(--muted); }
+    .card { display: grid; gap: .75rem; padding: 1.25rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--card-bg); }
+    .field { display: grid; gap: .375rem; }
+    .field > label, .field-label { font-weight: 650; }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+    button.demo { padding: .4rem .8rem; border: 1px solid var(--line); border-radius: .5rem; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+    button.demo.primary { border-color: var(--accent); background: var(--accent); color: var(--card-bg); }
+    pre { margin: 0; max-block-size: 14rem; overflow: auto; padding: .75rem; border-radius: .5rem; background: var(--page-bg); font-size: .8125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+    .rt-panel-picker combo-box { display: block; }
+    .rt-panel-picker .cb-control { inline-size: 100%; }
+    .rt-panel-picker .page-picker-help { color: var(--rt-muted); font-size: .8125em; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <p class="muted">@lekoala/rich-text recipe</p>
+        <h1>Internal links with combobox</h1>
+        <p class="muted">A CMS page search inside the standard link panel. Direct URL entry remains available.</p>
+      </div>
+      <nav class="actions" aria-label="More demos">
+        <a href="index.html">Generic demo →</a>
+      </nav>
+    </header>
+
+    <section class="card">
+      <div>
+        <h2>Release note</h2>
+        <p class="muted">
+          Open the link command, type at least one character in <em>Internal page</em>, then choose a result.
+          The combobox only fills the URL and text fields; rich-text still validates and applies the link.
+        </p>
+      </div>
+      <form id="note-form" class="field">
+        <label for="note">Note</label>
+        <rich-text id="note-editor">
+          <textarea id="note" name="note" rows="8"><p>Read the documentation before contacting support.</p></textarea>
+        </rich-text>
+        <div class="actions">
+          <button class="demo primary" type="submit">Submit</button>
+          <button class="demo" type="reset">Reset</button>
+        </div>
+      </form>
+      <div class="field">
+        <span class="field-label">Textarea value</span>
+        <pre id="note-value"></pre>
+      </div>
+      <div class="field">
+        <span class="field-label">Submitted form entries</span>
+        <pre id="form-entries">Submit the form to inspect entries.</pre>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>What this recipe demonstrates</h2>
+      <p class="muted">
+        The <code>select</code> inside <code>&lt;combo-box&gt;</code> deliberately has no <code>name</code>: it is
+        a picker control, not a submitted field. Remote suggestions stay transient until selected. The panel's
+        opening signal and the renderer cleanup dispose the combobox, which aborts in-flight searches.
+      </p>
+    </section>
+  </main>
+
+  <script type="module">
+    import { defineRichText } from "../src/index.js";
+
+    const pages = [
+      { href: "/contact", label: "Contact us" },
+      { href: "/docs", label: "Documentation" },
+      { href: "/docs/installation", label: "Installation guide" },
+      { href: "/docs/linking", label: "Linking pages" },
+      { href: "/pricing", label: "Pricing" },
+      { href: "/legal/privacy", label: "Privacy policy" },
+      { href: "/support", label: "Support center" },
+    ];
+
+    /** Simulated CMS latency. Combobox supplies the AbortSignal used for stale searches. */
+    function wait(ms, signal) {
+      return new Promise((resolve, reject) => {
+        if (signal.aborted) {
+          reject(new DOMException("Aborted", "AbortError"));
+          return;
+        }
+        const timer = setTimeout(() => {
+          signal.removeEventListener("abort", abort);
+          resolve();
+        }, ms);
+        function abort() {
+          clearTimeout(timer);
+          reject(new DOMException("Aborted", "AbortError"));
+        }
+        signal.addEventListener("abort", abort, { once: true });
+      });
+    }
+
+    function pagePicker({ container, text, select }) {
+      const field = document.createElement("div");
+      field.className = "rt-panel-field";
+      const caption = document.createElement("span");
+      caption.className = "rt-panel-label";
+      caption.textContent = "Internal page";
+
+      const box = document.createElement("combo-box");
+      const source = document.createElement("select");
+      source.setAttribute("aria-label", "Internal page");
+      box.append(source);
+
+      const help = document.createElement("span");
+      help.className = "page-picker-help";
+      help.textContent = "Search CMS pages, or keep typing an arbitrary URL above.";
+      field.append(caption, box, help);
+      container.append(field);
+
+      box.configure({
+        minChars: 1,
+        maxOptions: 8,
+        debounce: 80,
+        searchFields: ["label", "value"],
+        async load(query, { signal }) {
+          await wait(80, signal);
+          const normalized = query.toLocaleLowerCase();
+          // Combobox's canonical item shape is { value, label }; map the CMS shape at the boundary.
+          return pages
+            .filter((page) =>
+              page.label.toLocaleLowerCase().includes(normalized) || page.href.toLocaleLowerCase().includes(normalized)
+            )
+            .map((page) => ({ value: page.href, label: page.label }));
+        },
+      });
+
+      // Combobox consumes Enter only when it commits an active suggestion. Prevent the remaining Enter keydowns
+      // from implicitly submitting the host form while the link panel is open.
+      box.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.defaultPrevented && !event.isComposing) event.preventDefault();
+      });
+
+      source.addEventListener("combobox:select", (event) => {
+        const item = event.detail.item;
+        // An existing selection keeps its own label; the CMS title is only a useful default for new links.
+        select(text.trim() ? { href: item.value } : { href: item.value, text: item.label });
+      });
+
+      return {
+        contains(target) {
+          return Boolean(box.combobox?.popover?.contains(target));
+        },
+        cleanup() {
+          box.dispose();
+        },
+      };
+    }
+
+    const editor = document.querySelector("#note-editor");
+    editor.options = { renderLinkPicker: pagePicker };
+    defineRichText();
+
+    const note = document.querySelector("#note");
+    const value = document.querySelector("#note-value");
+    const entries = document.querySelector("#form-entries");
+    const render = () => {
+      value.textContent = note.value || '""';
+    };
+    editor.addEventListener("richtext:ready", render);
+    note.addEventListener("input", render);
+    note.addEventListener("change", render);
+
+    document.querySelector("#note-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      entries.textContent = JSON.stringify(Object.fromEntries(new FormData(event.currentTarget)), null, 2);
+    });
+    document.querySelector("#note-form").addEventListener("reset", () => {
+      entries.textContent = "Submit the form to inspect entries.";
+      setTimeout(render, 0);
+    });
+  </script>
+</body>
+</html>

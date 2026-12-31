@@ -8,6 +8,7 @@ export default defineConfig({
   fullyParallel: true,
   workers: 4,
   reporter: "list",
+  globalSetup: "./test/global-setup.js",
   webServer: {
     command: "node test/server.js",
     port: 4174,

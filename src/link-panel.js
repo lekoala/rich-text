@@ -26,9 +26,9 @@ const DEFAULT_LABELS = {
 export class LinkPanel {
   /**
    * @param {HTMLElement} parent
-   * @param {Partial<LinkLabels>} [labels]
+   * @param {{ labels?: Partial<LinkLabels>, renderPicker?: import("./rich-text.js").LinkPickerRenderer | null, reportError?: (error: unknown) => void }} [options]
    */
-  constructor(parent, labels = {}) {
+  constructor(parent, { labels = {}, renderPicker = null, reportError = () => undefined } = {}) {
     const doc = parent.ownerDocument;
     const text = { ...DEFAULT_LABELS };
     for (const key of /** @type {(keyof LinkLabels)[]} */ (Object.keys(DEFAULT_LABELS))) {
@@ -41,8 +41,11 @@ export class LinkPanel {
       parent,
       className: "rt-panel rt-link-panel",
       label: text.title,
+      containsAdditional: (target) => this._pickerContains?.(target) ?? false,
       onClose: (reason) => {
-        if (reason !== "submit") this._settle(null);
+        const requestId = this._requestId;
+        this._closePicker();
+        if (reason !== "submit") this._settle(null, requestId);
       },
     });
 
@@ -67,6 +70,10 @@ export class LinkPanel {
     this.input.placeholder = "https://";
     this.input.dataset.panelInitialFocus = "";
     urlField.append(urlLabel, this.input);
+
+    this.pickerContainer = doc.createElement("div");
+    this.pickerContainer.className = "rt-panel-picker";
+    this.pickerContainer.hidden = true;
 
     const textField = doc.createElement("label");
     textField.className = "rt-panel-field";
@@ -100,12 +107,22 @@ export class LinkPanel {
     apply.className = "rt-panel-primary";
     apply.textContent = text.apply;
     actions.append(this.removeButton, cancel, apply);
-    this.form.append(urlField, textField, targetField, actions);
+    this.form.append(urlField, this.pickerContainer, textField, targetField, actions);
     this.panel.element.append(title, this.form);
 
     /** @type {((value: import("./rich-text.js").LinkRequestResult | null) => void) | null} */
     this._resolve = null;
+    this._nextRequestId = 0;
+    this._requestId = 0;
     this._initialText = "";
+    this._renderPicker = renderPicker;
+    this._reportError = reportError;
+    /** @type {AbortController | null} */
+    this._pickerController = null;
+    /** @type {(() => void) | null} */
+    this._pickerCleanup = null;
+    /** @type {((target: Node) => boolean) | null} */
+    this._pickerContains = null;
 
     apply.addEventListener("click", () => this._apply());
     for (const input of [this.input, this.textInput]) {
@@ -132,6 +149,7 @@ export class LinkPanel {
   request(anchor, { href, text, target, canRemove }) {
     this.panel.close("reopen", false);
     this._settle(null);
+    this._closePicker();
     this.input.value = href;
     this.textInput.value = text;
     // Text inputs normalize away line breaks; compare against the value actually displayed so an untouched
@@ -139,22 +157,84 @@ export class LinkPanel {
     this._initialText = this.textInput.value;
     this.targetInput.checked = target === "_blank";
     this.removeButton.hidden = !canRemove;
+    const requestId = ++this._nextRequestId;
+    this._requestId = requestId;
     const answer = new Promise((resolve) => {
       this._resolve = resolve;
     });
+    if (this._renderPicker) this._openPicker(href, text);
     this.panel.open(anchor);
     this.input.select();
     return answer;
   }
 
   cancel() {
+    const requestId = this._requestId;
     this.panel.close("cancel", false);
-    this._settle(null);
+    this._settle(null, requestId);
   }
 
   destroy() {
     this._settle(null);
     this.panel.destroy();
+  }
+
+  /**
+   * @param {string} href
+   * @param {string} text
+   */
+  _openPicker(href, text) {
+    this._pickerController = new AbortController();
+    const signal = this._pickerController.signal;
+    this.pickerContainer.hidden = false;
+    try {
+      const handle = this._renderPicker?.({
+        container: this.pickerContainer,
+        href,
+        text,
+        signal,
+        select: (selection) => {
+          if (!signal.aborted) this._selectPickerValue(selection);
+        },
+      });
+      this._pickerCleanup = handle?.cleanup ?? null;
+      this._pickerContains = handle?.contains ?? null;
+    } catch (error) {
+      this._closePicker();
+      throw error;
+    }
+  }
+
+  /** @param {import("./rich-text.js").LinkPickerSelection} selection */
+  _selectPickerValue(selection) {
+    if (!selection || typeof selection.href !== "string") {
+      throw new TypeError("A link picker selection requires a string href.");
+    }
+    this.input.value = selection.href;
+    if (selection.text == null) return;
+    if (typeof selection.text !== "string")
+      throw new TypeError("A link picker selection text must be a string.");
+    this.textInput.value = selection.text;
+  }
+
+  _closePicker() {
+    const controller = this._pickerController;
+    if (!controller) return;
+    const cleanup = this._pickerCleanup;
+    this._pickerCleanup = null;
+    this._pickerContains = null;
+    this._pickerController = null;
+    // Detach the previous picker before aborting it: a consumer abort callback may synchronously start the next
+    // opening, which must own the shared container when this close operation resumes.
+    this.pickerContainer.replaceChildren();
+    this.pickerContainer.hidden = true;
+    controller.abort();
+    try {
+      cleanup?.();
+    } catch (error) {
+      // Third-party teardown must never interrupt panel closing or leave the link request unsettled.
+      this._reportError(error);
+    }
   }
 
   _apply() {
@@ -169,14 +249,20 @@ export class LinkPanel {
 
   /** @param {import("./rich-text.js").LinkRequestResult} value */
   _submit(value) {
+    const requestId = this._requestId;
     this.panel.close("submit", false);
-    this._settle(value);
+    this._settle(value, requestId);
   }
 
-  /** @param {import("./rich-text.js").LinkRequestResult | null} value */
-  _settle(value) {
+  /**
+   * @param {import("./rich-text.js").LinkRequestResult | null} value
+   * @param {number} [requestId]
+   */
+  _settle(value, requestId = this._requestId) {
+    if (requestId !== this._requestId) return;
     const resolve = this._resolve;
     this._resolve = null;
+    this._requestId = 0;
     resolve?.(value);
   }
 }

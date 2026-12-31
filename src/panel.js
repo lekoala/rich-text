@@ -16,6 +16,8 @@ export class AnchoredPanel {
    * @param {string} [options.role]
    * @param {import("@lekoala/floating").Placement} [options.placement]
    * @param {(reason: string) => void} [options.onClose]
+   * @param {(target: Node) => boolean} [options.containsAdditional] Whether a generated target outside the panel
+   *   still belongs to its UI (for example a top-layer picker).
    */
   constructor({
     document: doc,
@@ -25,9 +27,11 @@ export class AnchoredPanel {
     role = "dialog",
     placement = "bottom-end",
     onClose,
+    containsAdditional = undefined,
   }) {
     this.document = doc;
     this.onClose = onClose;
+    this.containsAdditional = containsAdditional;
     this.placement = placement;
     this.element = doc.createElement("div");
     this.element.className = className;
@@ -135,13 +139,14 @@ export class AnchoredPanel {
     const target = event.target;
     if (!(target instanceof Node)) return;
     if (this.element.contains(target)) return;
+    if (this.containsAdditional?.(target)) return;
     if (this._anchor?.contains(target)) return;
     this.close("outside", false);
   }
 
   /** @param {KeyboardEvent} event */
   _onKeydown(event) {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
     event.stopPropagation();
     this.close("escape");

@@ -2,6 +2,8 @@ import {
   DEFAULT_TOOLBAR,
   defineRichText,
   isSafeHref,
+  type LinkPickerContext,
+  type LinkPickerHandle,
   type LinkRequestResult,
   RichText,
   type RichTextElement,
@@ -28,6 +30,13 @@ const options: RichTextOptions = {
     target: target === "_blank" ? "_self" : "_blank",
   }),
   linkLabels: frenchLinkLabels,
+  renderLinkPicker({ container, text, select, signal }: LinkPickerContext) {
+    container.append(document.createElement("span"));
+    select({ href: "/docs", text: "Documentation" });
+    signal.addEventListener("abort", () => undefined);
+    const handle: LinkPickerHandle = { cleanup: () => undefined };
+    return handle;
+  },
   writingAssistantLabels: frenchAssistantLabels,
 };
 const assistantLabels: WritingAssistantLabels = {

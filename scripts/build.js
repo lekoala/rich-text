@@ -30,6 +30,10 @@ await bundle("scripts/standalone.js", "rich-text.standalone.min.js", true, {
 });
 
 copyFileSync("src/rich-text.css", "dist/rich-text.css");
+
+mkdirSync("demo/vendor", { recursive: true });
+copyFileSync("node_modules/@lekoala/combobox/dist/combobox.min.js", "demo/vendor/combobox.min.js");
+copyFileSync("node_modules/@lekoala/combobox/dist/combobox.min.css", "demo/vendor/combobox.min.css");
 const cssResult = await Bun.build({
   entrypoints: ["src/rich-text.css"],
   outdir: "dist",

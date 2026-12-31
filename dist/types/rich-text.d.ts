@@ -46,6 +46,50 @@ export type ToolbarButtonOverride = {
      */
     content?: string | (() => Node);
 };
+export type LinkPickerSelection = {
+    /**
+     * URL selected by the picker.
+     */
+    href: string;
+    /**
+     * Optional display text written to the panel.
+     */
+    text?: string;
+};
+export type LinkPickerContext = {
+    /**
+     * Empty container inside the link panel. It is emptied after every close.
+     */
+    container: HTMLElement;
+    /**
+     * URL currently being edited, or an empty string when creating a link.
+     */
+    href: string;
+    /**
+     * Current link text or selected text.
+     */
+    text: string;
+    /**
+     * Aborted when the panel opening ends.
+     */
+    signal: AbortSignal;
+    /**
+     * Write a picker selection to the panel fields.
+     */
+    select: (selection: LinkPickerSelection) => void;
+};
+export type LinkPickerHandle = {
+    /**
+     * Dispose picker widgets when the opening ends.
+     */
+    cleanup?: () => void;
+    /**
+     * Whether a document target belongs to picker UI generated
+     * outside `container` (for example a top-layer suggestions popover).
+     */
+    contains?: (target: Node) => boolean;
+};
+export type LinkPickerRenderer = (context: LinkPickerContext) => void | LinkPickerHandle;
 export type LinkRequestContext = {
     /**
      * Current link URL, or an empty string when creating a link.
@@ -109,6 +153,10 @@ export type RichTextOptions = {
      */
     linkLabels?: Partial<import("./link-panel.js").LinkLabels>;
     /**
+     * Optional source picker rendered inside the built-in link panel.
+     */
+    renderLinkPicker?: LinkPickerRenderer;
+    /**
      * Visible and accessible writing-assistant labels.
      */
     writingAssistantLabels?: Partial<import("./writing-assistant.js").WritingAssistantLabels>;
@@ -127,6 +175,7 @@ export declare class RichText {
      * suggestions: SuggestionProvider[],
      * requestLink: (context: LinkRequestContext) => LinkRequestAnswer | Promise<LinkRequestAnswer>,
      * linkLabels: Partial<import("./link-panel.js").LinkLabels>,
+     * renderLinkPicker: LinkPickerRenderer | null,
      * writingAssistantLabels: Partial<import("./writing-assistant.js").WritingAssistantLabels>,
      * }} */
     options: {
@@ -137,6 +186,7 @@ export declare class RichText {
         suggestions: SuggestionProvider[];
         requestLink: (context: LinkRequestContext) => LinkRequestAnswer | Promise<LinkRequestAnswer>;
         linkLabels: Partial<import("./link-panel.js").LinkLabels>;
+        renderLinkPicker: LinkPickerRenderer | null;
         writingAssistantLabels: Partial<import("./writing-assistant.js").WritingAssistantLabels>;
     };
     _controller: AbortController;
