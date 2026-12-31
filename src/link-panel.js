@@ -134,7 +134,9 @@ export class LinkPanel {
     this._settle(null);
     this.input.value = href;
     this.textInput.value = text;
-    this._initialText = text;
+    // Text inputs normalize away line breaks; compare against the value actually displayed so an untouched
+    // multiline selection is not mistaken for replacement text.
+    this._initialText = this.textInput.value;
     this.targetInput.checked = target === "_blank";
     this.removeButton.hidden = !canRemove;
     const answer = new Promise((resolve) => {

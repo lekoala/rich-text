@@ -934,6 +934,27 @@ test.describe("links", () => {
     );
   });
 
+  test("the default panel does not flatten an untouched multiline selection", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({ html: "<p>First</p><p>Second</p>" });
+      const walker = document.createTreeWalker(rt.surface, NodeFilter.SHOW_TEXT);
+      const first = walker.nextNode();
+      const second = walker.nextNode();
+      const range = document.createRange();
+      range.setStart(first, 2);
+      range.setEnd(second, 3);
+      rt.squire.setSelection(range);
+    });
+    await page.locator('[data-command="link"]').click();
+    const panel = page.locator(".rt-link-panel");
+    await panel.locator("input").first().fill("/blocks");
+    await panel.getByRole("button", { name: "Apply" }).click();
+    await expect(page.locator("#note")).toHaveValue(
+      '<p>Fi<a href="/blocks">rst</a></p><p><a href="/blocks">Sec</a>ond</p>',
+    );
+  });
+
   test("the default panel edits a rich link without flattening unchanged text", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {
