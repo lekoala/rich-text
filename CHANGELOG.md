@@ -10,6 +10,8 @@
   arbitrary URL entry remains available and remote searches stay abortable/transient.
 - Add a document-upload link recipe demonstrating Dropzone inside the same panel without any core upload API.
   The dependency is dev-only; closing the panel aborts uploads and the application server owns document retention.
+- Add a composer-attachments recipe demonstrating Dropzone beside the editor: file paste/drop is handed through
+  `richtext:files`, while the composer owns upload state and submitted `attachments[]` fields.
 - Enrich the default link panel with display text, an “Open in new tab” checkbox and `linkLabels` localization.
 - Extend `requestLink` with `target`, `canRemove` and an abort `signal`, and accept structured
   `{ href, text?, target? }` answers while preserving legacy string/cancellation semantics. Link edits can now
