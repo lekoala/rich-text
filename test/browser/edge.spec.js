@@ -784,6 +784,25 @@ test.describe("links", () => {
     await expect(page.locator("#note")).toHaveValue('<p>Fi<a href="/blocks">Both</a></p><p>ond</p>');
   });
 
+  test("a selection starting inside a mention links the whole mention atomically", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      mount({ html: `<p>a${MENTION}bc</p>`, options: { requestLink: () => window.nextLink } });
+      window.nextLink = { href: "/mention" };
+      const label = rt.surface.querySelector("[data-rt-mention]").firstChild;
+      const after = [...rt.surface.querySelector("p").childNodes].find((node) => node.data === "bc");
+      const range = document.createRange();
+      range.setStart(label, 2);
+      range.setEnd(after, 1);
+      rt.squire.setSelection(range);
+    });
+    await page.locator('[data-command="link"]').click();
+    const link = page.locator('.rt-editor a[href="/mention"]');
+    await expect(link.locator("[data-rt-mention]")).toHaveText("@Ann");
+    await expect(link).toHaveText("@Annb");
+    await expect(page.locator("#note")).toHaveValue(/data-id="p1"/);
+  });
+
   test("editing a rich link without text preserves inline content, title and target", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {

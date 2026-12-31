@@ -909,6 +909,7 @@ export class RichText {
 
   async _toggleLink() {
     const editor = this.squire;
+    this._selectWholeMentions();
     // A live range: it follows edits around it, and its containers change if its own nodes are removed.
     const range = editor.getSelection().cloneRange();
     const { startContainer, endContainer } = range;
