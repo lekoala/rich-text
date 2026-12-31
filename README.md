@@ -349,6 +349,24 @@ normally. The generated file input has no `name`, so it is not submitted with th
 server owns the retention policy for files whose upload completed but whose link was never applied. The demo's
 in-memory `/demo-upload` endpoint exists only in the local test server; static GitHub Pages cannot persist uploads.
 
+#### Recipe: composer attachments with Dropzone
+
+`demo/composer-attachments.html` keeps file attachments outside the rich-text document. Rich-text only detects a
+paste/drop that carries files without text and hands those files to the application through `richtext:files`; the
+composer then gives them to its uploader:
+
+```js
+textarea.addEventListener("richtext:files", ({ detail }) => {
+  for (const file of detail.files) dropzone.addFile(file);
+});
+```
+
+Dropzone owns browsing, progress, cancellation, errors and removal. After a successful upload, the composer creates
+its own hidden `attachments[]` form fields from the server response; removing a file removes its field. The generated
+file inputs still have no `name`, so only the message and explicit attachment identifiers/URLs are submitted. In
+production, the server owns retention of uploaded files that are never submitted. The demo uses the same local
+in-memory `/demo-upload` endpoint as the upload-link recipe.
+
 ## Toolbar
 
 `toolbar` lists commands in order; `|` starts a group (`role="group"`, rendered as `.rt-group`). `||`
@@ -637,6 +655,8 @@ Locally, run `bun run dev`, then open `http://127.0.0.1:4174/`:
   `bun run sync` first so `demo/vendor/` assets exist);
 - `demo/upload-links.html` — document upload in the standard link panel with Dropzone (run `bun run sync` first;
   the local test server provides its in-memory upload endpoint);
+- `demo/composer-attachments.html` — composer-owned attachments beside the editor, with editor paste/drop handed to
+  Dropzone through `richtext:files`;
 - [`demo/writing-assistant.html`](https://lekoala.github.io/rich-text/demo/writing-assistant.html) — isolated writing
   assistant with French sample text and model availability (uses the standalone bundle; run
   `bun run sync` after source changes).

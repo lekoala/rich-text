@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Composer attachments — Rich text demo</title>
+  <meta name="color-scheme" content="light dark">
+  <link rel="stylesheet" href="../src/rich-text.css">
+  <link rel="stylesheet" href="./vendor/dropzone.css">
+  <script src="./vendor/dropzone-min.js"></script>
+  <style>
+    :root {
+      --page-bg: #f6f7f9;
+      --card-bg: #fff;
+      --line: #dde1e6;
+      --muted: #5c6470;
+      --accent: #2f5bd3;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page-bg: #15171a;
+        --card-bg: #1d2024;
+        --line: #33383f;
+        --muted: #a2a9b3;
+        --accent: #8fb0ff;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--page-bg); color: CanvasText; font: 16px/1.5 system-ui, sans-serif; }
+    main { max-inline-size: 60rem; margin-inline: auto; padding: 2.5rem 1rem 4rem; display: grid; gap: 1.5rem; }
+    header { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; align-items: flex-start; }
+    h1 { margin: 0; font-size: 1.75rem; }
+    h2 { margin: 0 0 .25rem; font-size: 1.125rem; }
+    p { margin: 0; }
+    a { color: var(--accent); }
+    code { font-size: .9em; }
+    .muted { color: var(--muted); }
+    .card { display: grid; gap: .75rem; padding: 1.25rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--card-bg); }
+    .field { display: grid; gap: .375rem; }
+    .field > label, .field-label { font-weight: 650; }
+    .field-help { color: var(--muted); font-size: .875rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+    button.demo { padding: .4rem .8rem; border: 1px solid var(--line); border-radius: .5rem; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+    button.demo.primary { border-color: var(--accent); background: var(--accent); color: var(--card-bg); }
+    pre { margin: 0; max-block-size: 14rem; overflow: auto; padding: .75rem; border-radius: .5rem; background: var(--page-bg); font-size: .8125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+    .attachments-field { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+    .attachments-dropzone {
+      min-height: auto;
+      margin: 0;
+      padding: .65rem;
+      border: 1px dashed var(--line);
+      border-radius: .55rem;
+      background: transparent;
+      color: inherit;
+    }
+    .attachments-dropzone .dz-message { margin: 0; }
+    .attachments-dropzone .dz-button {
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      cursor: pointer;
+    }
+    .attachments-dropzone .dz-preview { margin: .5rem 0 0; min-height: auto; color: CanvasText; }
+    .attachments-dropzone .dz-details,
+    .attachments-dropzone .dz-progress { position: static; opacity: 1; font-size: .8125rem; }
+    .attachments-dropzone .dz-image,
+    .attachments-dropzone .dz-success-mark,
+    .attachments-dropzone .dz-error-mark { display: none; }
+    .attachments-dropzone .dz-remove { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <p class="muted">@lekoala/rich-text recipe</p>
+        <h1>Composer attachments</h1>
+        <p class="muted">Files pasted or dropped in the editor are handed to an external Dropzone uploader.</p>
+      </div>
+      <nav class="actions" aria-label="More demos">
+        <a href="index.html">Generic demo →</a>
+        <a href="upload-links.html">Dropzone upload links →</a>
+      </nav>
+    </header>
+
+    <section class="card">
+      <div>
+        <h2>Message composer</h2>
+        <p class="muted">
+          Paste or drop a file in the message, use the attachment zone directly, or choose <em>Attach</em>. Files
+          never enter the rich-text value; successful uploads become composer-owned <code>attachments[]</code> fields.
+        </p>
+      </div>
+      <form id="composer-form" class="field">
+        <label for="note">Message</label>
+        <rich-text id="note-editor">
+          <textarea id="note" name="note" rows="8"><p>Hello, here are the requested documents.</p></textarea>
+        </rich-text>
+
+        <fieldset class="field attachments-field">
+          <legend class="field-label">Attachments</legend>
+          <div id="attachments" class="dropzone attachments-dropzone"></div>
+          <div id="attachment-inputs"></div>
+          <p class="field-help">Drop files above, browse with Attach, or paste/drop them directly in the editor.</p>
+        </fieldset>
+
+        <div class="actions">
+          <button class="demo" type="button" id="attach-button">Attach</button>
+          <button class="demo primary" type="submit">Send</button>
+          <button class="demo" type="reset">Reset</button>
+        </div>
+      </form>
+      <div class="field">
+        <span class="field-label">Textarea value</span>
+        <pre id="note-value"></pre>
+      </div>
+      <div class="field">
+        <span class="field-label">Submitted form entries</span>
+        <pre id="form-entries">Send the form to inspect entries.</pre>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>What this recipe demonstrates</h2>
+      <p class="muted">
+        Rich-text owns only detection and handoff of file-bearing paste/drop events through <code>richtext:files</code>.
+        Dropzone owns selection, upload progress, cancellation, errors and removal. The composer owns the hidden
+        <code>attachments[]</code> values created after successful uploads. In production, the server also owns the
+        retention policy for uploaded files that are never submitted.
+      </p>
+      <p class="muted">
+        The upload endpoint is local to <code>bun run dev</code> or the test server and stores files in memory;
+        static GitHub Pages hosting demonstrates the composition but cannot persist uploads.
+      </p>
+    </section>
+  </main>
+
+  <script type="module">
+    import { defineRichText } from "../src/index.js";
+
+    const editor = document.querySelector("#note-editor");
+    defineRichText();
+
+    const form = document.querySelector("#composer-form");
+    const note = document.querySelector("#note");
+    const attachmentInputs = document.querySelector("#attachment-inputs");
+    const delay = new URLSearchParams(location.search).get("uploadDelay");
+    const attachments = new Dropzone("#attachments", {
+      url: `/demo-upload${delay ? `?delay=${encodeURIComponent(delay)}` : ""}`,
+      maxFiles: 5,
+      maxFilesize: 5,
+      parallelUploads: 2,
+      createImageThumbnails: false,
+      addRemoveLinks: true,
+      clickable: [document.querySelector("#attachments"), document.querySelector("#attach-button")],
+      hiddenInputContainer: attachmentInputs,
+      dictDefaultMessage: "Drop files here",
+    });
+    const submittedValues = new WeakMap();
+
+    attachments.on("success", (file, response) => {
+      if (typeof response?.url !== "string") return;
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "attachments[]";
+      input.value = response.url;
+      input.dataset.filename = typeof response.filename === "string" ? response.filename : file.name;
+      attachmentInputs.append(input);
+      submittedValues.set(file, input);
+    });
+    attachments.on("removedfile", (file) => {
+      submittedValues.get(file)?.remove();
+      submittedValues.delete(file);
+    });
+
+    // The editor never inserts files. It hands them to the composer, which owns attachment semantics.
+    note.addEventListener("richtext:files", (event) => {
+      for (const file of event.detail.files) attachments.addFile(file);
+    });
+
+    const value = document.querySelector("#note-value");
+    const entries = document.querySelector("#form-entries");
+    const render = () => {
+      value.textContent = note.value || '""';
+    };
+    editor.addEventListener("richtext:ready", render);
+    note.addEventListener("input", render);
+    note.addEventListener("change", render);
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      entries.textContent = JSON.stringify(Object.fromEntries(new FormData(event.currentTarget)), null, 2);
+    });
+    form.addEventListener("reset", () => {
+      entries.textContent = "Send the form to inspect entries.";
+      attachments.removeAllFiles(true);
+      setTimeout(render, 0);
+    });
+  </script>
+</body>
+</html>
