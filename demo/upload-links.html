@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Document upload links — Rich text demo</title>
+  <meta name="color-scheme" content="light dark">
+  <link rel="stylesheet" href="../src/rich-text.css">
+  <link rel="stylesheet" href="./vendor/dropzone.css">
+  <script src="./vendor/dropzone-min.js"></script>
+  <style>
+    :root {
+      --page-bg: #f6f7f9;
+      --card-bg: #fff;
+      --line: #dde1e6;
+      --muted: #5c6470;
+      --accent: #2f5bd3;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page-bg: #15171a;
+        --card-bg: #1d2024;
+        --line: #33383f;
+        --muted: #a2a9b3;
+        --accent: #8fb0ff;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--page-bg); color: CanvasText; font: 16px/1.5 system-ui, sans-serif; }
+    main { max-inline-size: 60rem; margin-inline: auto; padding: 2.5rem 1rem 4rem; display: grid; gap: 1.5rem; }
+    header { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; align-items: flex-start; }
+    h1 { margin: 0; font-size: 1.75rem; }
+    h2 { margin: 0 0 .25rem; font-size: 1.125rem; }
+    p { margin: 0; }
+    a { color: var(--accent); }
+    code { font-size: .9em; }
+    .muted { color: var(--muted); }
+    .card { display: grid; gap: .75rem; padding: 1.25rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--card-bg); }
+    .field { display: grid; gap: .375rem; }
+    .field > label, .field-label { font-weight: 650; }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+    button.demo { padding: .4rem .8rem; border: 1px solid var(--line); border-radius: .5rem; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+    button.demo.primary { border-color: var(--accent); background: var(--accent); color: var(--card-bg); }
+    pre { margin: 0; max-block-size: 14rem; overflow: auto; padding: .75rem; border-radius: .5rem; background: var(--page-bg); font-size: .8125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+    .rt-panel-picker .upload-dropzone {
+      min-height: auto;
+      margin: 0;
+      padding: .65rem;
+      border: 1px dashed var(--rt-border);
+      border-radius: .45rem;
+      background: transparent;
+      color: inherit;
+    }
+    .rt-panel-picker .upload-dropzone .dz-message { margin: 0; }
+    .rt-panel-picker .upload-dropzone .dz-button {
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+    .rt-panel-picker .upload-dropzone .dz-preview {
+      margin: .5rem 0 0;
+      min-height: auto;
+      color: CanvasText;
+    }
+    .rt-panel-picker .upload-dropzone .dz-details,
+    .rt-panel-picker .upload-dropzone .dz-progress { position: static; opacity: 1; font-size: .8125rem; }
+    .rt-panel-picker .upload-dropzone .dz-image { display: none; }
+    .rt-panel-picker .upload-dropzone .dz-success-mark,
+    .rt-panel-picker .upload-dropzone .dz-error-mark { display: none; }
+    .rt-panel-picker .page-picker-help { color: var(--rt-muted); font-size: .8125em; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <p class="muted">@lekoala/rich-text recipe</p>
+        <h1>Document upload links</h1>
+        <p class="muted">A Dropzone upload inside the standard link panel. Direct URL entry remains available.</p>
+      </div>
+      <nav class="actions" aria-label="More demos">
+        <a href="index.html">Generic demo →</a>
+        <a href="combobox-links.html">Combobox internal links →</a>
+      </nav>
+    </header>
+
+    <section class="card">
+      <div>
+        <h2>Message attachment link</h2>
+        <p class="muted">
+          Open the link command, drop a document or browse for one, then validate the link normally. The upload
+          only fills the URL and text fields; rich-text still validates and applies the link.
+        </p>
+      </div>
+      <form id="note-form" class="field">
+        <label for="note">Message</label>
+        <rich-text id="note-editor">
+          <textarea id="note" name="note" rows="8"><p>Hello, here are the requested documents.</p></textarea>
+        </rich-text>
+        <div class="actions">
+          <button class="demo primary" type="submit">Submit</button>
+          <button class="demo" type="reset">Reset</button>
+        </div>
+      </form>
+      <div class="field">
+        <span class="field-label">Textarea value</span>
+        <pre id="note-value"></pre>
+      </div>
+      <div class="field">
+        <span class="field-label">Submitted form entries</span>
+        <pre id="form-entries">Submit the form to inspect entries.</pre>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>What this recipe demonstrates</h2>
+      <p class="muted">
+        Dropzone owns file selection, progress, cancellation and upload errors. The local test server stores uploads
+        in memory and returns a document URL. Closing the panel destroys Dropzone, aborting an in-flight upload and
+        removing its generated file input. In a real application, the server also needs a retention policy for
+        uploaded documents whose link is never applied.
+      </p>
+      <p class="muted">
+        The upload endpoint is intentionally local to <code>bun run dev</code> or the test server; static GitHub
+        Pages hosting demonstrates the composition but cannot persist uploaded files.
+      </p>
+    </section>
+  </main>
+
+  <script type="module">
+    import { defineRichText } from "../src/index.js";
+
+    function documentPicker({ container, text, select, signal }) {
+      const field = document.createElement("div");
+      field.className = "rt-panel-field";
+      const caption = document.createElement("span");
+      caption.className = "rt-panel-label";
+      caption.textContent = "Upload a document";
+
+      const drop = document.createElement("div");
+      drop.className = "dropzone upload-dropzone";
+
+      const help = document.createElement("span");
+      help.className = "page-picker-help";
+      help.textContent = "Drop a file or browse, or keep typing an arbitrary URL above.";
+      field.append(caption, drop, help);
+      container.append(field);
+
+      const delay = new URLSearchParams(location.search).get("uploadDelay");
+      const dropzone = new Dropzone(drop, {
+        url: `/demo-upload${delay ? `?delay=${encodeURIComponent(delay)}` : ""}`,
+        maxFiles: 1,
+        maxFilesize: 5,
+        parallelUploads: 1,
+        createImageThumbnails: false,
+        addRemoveLinks: true,
+        hiddenInputContainer: container,
+        dictDefaultMessage: "Drop a document or browse",
+      });
+
+      dropzone.on("success", (file, response) => {
+        if (signal.aborted || typeof response?.url !== "string") return;
+        const filename = typeof response.filename === "string" && response.filename ? response.filename : file.name;
+        // An existing selection keeps its own label; the filename is only a useful default for new links.
+        select(text.trim() ? { href: response.url } : { href: response.url, text: filename });
+      });
+
+      return {
+        cleanup() {
+          dropzone.destroy();
+        },
+      };
+    }
+
+    const editor = document.querySelector("#note-editor");
+    editor.options = { renderLinkPicker: documentPicker };
+    defineRichText();
+
+    const note = document.querySelector("#note");
+    const value = document.querySelector("#note-value");
+    const entries = document.querySelector("#form-entries");
+    const render = () => {
+      value.textContent = note.value || '""';
+    };
+    editor.addEventListener("richtext:ready", render);
+    note.addEventListener("input", render);
+    note.addEventListener("change", render);
+
+    document.querySelector("#note-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      entries.textContent = JSON.stringify(Object.fromEntries(new FormData(event.currentTarget)), null, 2);
+    });
+    document.querySelector("#note-form").addEventListener("reset", () => {
+      entries.textContent = "Submit the form to inspect entries.";
+      setTimeout(render, 0);
+    });
+  </script>
+</body>
+</html>

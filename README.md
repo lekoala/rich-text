@@ -321,6 +321,38 @@ The same `signal` is passed to `fetch`, so a newer search, closing the picker or
 stale results. The URL input remains free-form: picking a CMS page is an enrichment, never a requirement. When text was
 already selected, the recipe preserves it instead of replacing it with the CMS title.
 
+#### Recipe: document upload links with Dropzone
+
+`demo/upload-links.html` is the complete runnable recipe. `dropzone` is only a devDependency/demo asset: rich-text
+does not depend on it, know about it or reimplement file selection, progress, cancellation or upload errors. The
+essential integration is deliberately small:
+
+```js
+const dropzone = new Dropzone(element, {
+  url: "/api/documents",
+  maxFiles: 1,
+  hiddenInputContainer: container, // keeps Dropzone's generated input inside the picker lifecycle
+});
+
+dropzone.on("success", (file, response) => {
+  if (signal.aborted) return;
+  // Keep existing selected text; use the filename only as the default label for a new link.
+  select(text.trim() ? { href: response.url } : { href: response.url, text: response.filename ?? file.name });
+});
+
+return {
+  cleanup() {
+    dropzone.destroy(); // aborts in-flight uploads and removes generated inputs
+  },
+};
+```
+
+The server endpoint returns JSON such as `{ "url": "/documents/123/report.pdf", "filename": "report.pdf" }`.
+`select` only fills the standard panel fields: the user can still edit the URL or text, cancel, or apply the link
+normally. The generated file input has no `name`, so it is not submitted with the host form. In production, the
+server owns the retention policy for files whose upload completed but whose link was never applied. The demo's
+in-memory `/demo-upload` endpoint exists only in the local test server; static GitHub Pages cannot persist uploads.
+
 ## Toolbar
 
 `toolbar` lists commands in order; `|` starts a group (`role="group"`, rendered as `.rt-group`). `||`
@@ -607,6 +639,8 @@ Locally, run `bun run dev`, then open `http://127.0.0.1:4174/`:
 - `demo/actual.html` — the same component inside Actual CSS: theme picker, bridge, composer, states;
 - `demo/combobox-links.html` — internal-link search in the standard link panel with `@lekoala/combobox` (run
   `bun run sync` first so `demo/vendor/` assets exist);
+- `demo/upload-links.html` — document upload in the standard link panel with Dropzone (the local test server
+  provides its in-memory upload endpoint);
 - [`demo/writing-assistant.html`](https://lekoala.github.io/rich-text/demo/writing-assistant.html) — isolated writing
   assistant with French sample text and model availability (uses the standalone bundle; run
   `bun run sync` after source changes).
