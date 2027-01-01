@@ -17,8 +17,8 @@ editing, paste normalisation and undo/redo. `@lekoala/rich-text` owns the produc
 
 ## Status
 
-0.4 — fourth release. Every editing behaviour (mentions, selection, paste, IME, focus, form integration) is covered
-by real-browser tests in Chromium, Firefox and WebKit. The API may still change before 1.0.
+Every editing behaviour (mentions, selection, paste, IME, focus, form integration) is covered by real-browser tests
+in Chromium, Firefox and WebKit. The API may still change before 1.0; see the [changelog](CHANGELOG.md).
 
 ## Install
 
