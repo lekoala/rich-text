@@ -89,7 +89,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
-    "@lekoala/combobox": "0.10.0",
+    "@lekoala/combobox": "0.10.1",
     "@playwright/test": "1.66.1",
     "dropzone": "6.3.5",
     "typescript": "^7.1.2"

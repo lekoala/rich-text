@@ -1,12 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- Fix: a reopened panel, assistant menu or suggestion list is no longer measured under the height limit of its
-  previous opening, which could keep it squeezed on one side while the other had room.
-- Update `@lekoala/floating` to 0.3.2: a size change right after opening is no longer missed, and an anchor under a
-  CSS `scale()` no longer flips a panel for a rounding error.
-
 ## 0.5.0
 
 - Add a narrow `renderLinkPicker` seam: applications can render a provider-agnostic source picker inside the
@@ -30,6 +23,10 @@
 - Simplify writing-assistant activation: declaring the `ai` toolbar command is now the only opt-in. Remove the
   `writingAssistant` option, the `"auto"`/`"native"` modes and Grammit-specific DOM detection; external writing
   assistants no longer affect the `LanguageModel` assistant.
+- Fix: a reopened panel, assistant menu or suggestion list is no longer measured under the height limit of its
+  previous opening, which could keep it squeezed on one side while the other had room.
+- Update `@lekoala/floating` to 0.3.2: a size change right after opening is no longer missed, and an anchor under a
+  CSS `scale()` no longer flips a panel for a rounding error.
 
 ## 0.4.0
 
