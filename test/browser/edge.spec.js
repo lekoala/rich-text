@@ -1172,6 +1172,41 @@ test.describe("links", () => {
     await expect(link).not.toHaveAttribute("target", "_blank");
     expect(await link.evaluate((node) => node.innerHTML)).toBe("plain");
   });
+
+  test("a reopened link panel is not squeezed by the room of its previous opening", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => mount({ html: "<p>Hello</p>", options: { toolbar: "link" } }));
+    const panel = page.getByRole("dialog", { name: "Link" });
+    const reopen = async (top) => {
+      await page.evaluate((top) => {
+        document.querySelector("#root").style.cssText =
+          `position:fixed; left:20px; top:${top}px; width:400px`;
+        caretIn("Hello", 2);
+      }, top);
+      await page.locator('[data-command="link"]').click();
+      await expect(panel).toBeVisible();
+      const state = await panel.evaluate((node) => ({
+        placement: node.dataset.placement,
+        height: node.offsetHeight,
+        full: node.scrollHeight + node.offsetHeight - node.clientHeight,
+      }));
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeHidden();
+      return state;
+    };
+
+    // A short viewport leaves little room below, and none above.
+    await page.setViewportSize({ width: 900, height: 200 });
+    const cramped = await reopen(0);
+    expect(cramped.placement).toBe("bottom-start");
+    expect(cramped.height).toBeLessThan(cramped.full);
+
+    // More room below than the previous opening, but the whole panel only fits above.
+    await page.setViewportSize({ width: 900, height: 720 });
+    const reopened = await reopen(480);
+    expect(reopened.placement).toBe("top-start");
+    expect(reopened.height).toBe(reopened.full);
+  });
 });
 
 test.describe("mentions", () => {
@@ -1460,6 +1495,46 @@ test.describe("suggestions", () => {
     await page.keyboard.type("@a");
     await expect.poll(() => page.evaluate(() => window.events)).toContain("richtext:suggestionerror");
     await expect(page.locator(".rt-suggestions")).toBeHidden();
+  });
+
+  test("a reopened list is not squeezed by the room of its previous opening", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() =>
+      mount({
+        options: {
+          suggestions: [{ trigger: "@", search: () => Array.from({ length: 20 }, (_, i) => `Item ${i}`) }],
+        },
+      }),
+    );
+    const popup = page.locator(".rt-suggestions");
+    const reopen = async (top) => {
+      await page.evaluate((top) => {
+        document.querySelector("#root").style.cssText =
+          `position:fixed; left:20px; top:${top}px; width:400px`;
+      }, top);
+      await page.locator(".rt-editor").click({ position: { x: 20, y: 20 } });
+      await page.keyboard.type(" @");
+      await expect(popup).toBeVisible();
+      const state = await popup.evaluate((node) => ({
+        placement: node.dataset.placement,
+        height: node.offsetHeight,
+      }));
+      await page.keyboard.press("Escape");
+      await expect(popup).toBeHidden();
+      return state;
+    };
+
+    // A short viewport leaves little room below, and less above.
+    await page.setViewportSize({ width: 900, height: 200 });
+    const cramped = await reopen(0);
+    expect(cramped.placement).toBe("bottom-start");
+    expect(cramped.height).toBeLessThan(140);
+
+    // More room below than the previous opening, but the whole list only fits above.
+    await page.setViewportSize({ width: 900, height: 720 });
+    const reopened = await reopen(420);
+    expect(reopened.placement).toBe("top-start");
+    expect(reopened.height).toBeGreaterThan(250);
   });
 });
 

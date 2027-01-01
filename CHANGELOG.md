@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fix: a reopened panel, assistant menu or suggestion list is no longer measured under the height limit of its
+  previous opening, which could keep it squeezed on one side while the other had room.
+- Update `@lekoala/floating` to 0.3.2: a size change right after opening is no longer missed, and an anchor under a
+  CSS `scale()` no longer flips a panel for a rounding error.
+
 ## 0.5.0
 
 - Add a narrow `renderLinkPicker` seam: applications can render a provider-agnostic source picker inside the

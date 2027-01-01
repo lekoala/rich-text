@@ -79,6 +79,8 @@ export class AnchoredPanel {
         // hidden=false remains the functional fallback.
       }
     }
+    // Or the panel would be measured under the limit of its previous opening.
+    this.element.style.removeProperty("--available-height");
     this._position();
     this._startAutoUpdate();
 

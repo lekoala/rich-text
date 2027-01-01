@@ -5,7 +5,7 @@
     "": {
       "name": "@lekoala/rich-text",
       "dependencies": {
-        "@lekoala/floating": "^0.3.1",
+        "@lekoala/floating": "^0.3.2",
         "dompurify": "^3.5.2",
         "squire-rte": "^2.4.11",
       },
@@ -43,7 +43,7 @@
 
     "@lekoala/combobox": ["@lekoala/combobox@0.10.0", "", { "dependencies": { "@lekoala/floating": "^0.3.1" } }, "sha512-L8f5D4HIFgk6PGxOPmH9fZkTyaFmSJ0pFWwYVTnaxrkWI5r/znD7Fiar4q5bQ8pY9s4Wqh5ebLPp1ZafiVIZzQ=="],
 
-    "@lekoala/floating": ["@lekoala/floating@0.3.1", "", {}, "sha512-Ec1Ba5Xy0zLOy3S2uhtrJv7mmdvSK8tlLwy279qOQScZXMFT2EnhIuQpdMRX+tzB8ZLglOoEZix4mzq1zo8uNA=="],
+    "@lekoala/floating": ["@lekoala/floating@0.3.2", "", {}, "sha512-NTeHwdtTTQspCuMoCdHdPdnk2h/XYO/8caBlu+eFo48E1istoZljkUvZNmoTK5XkmMalVXOwY3qrFXQQZMqEvA=="],
 
     "@playwright/test": ["@playwright/test@1.66.1", "", { "dependencies": { "playwright": "1.66.1" }, "bin": { "playwright": "cli.js" } }, "sha512-JDVkFvGJAOGyod8pCw6ts/Xz/IWaL0zo9VFLMRwZhrHocq2jEohmLJo1urZBTISHj2OGodaJX9y+O5Jpi85TgA=="],
 

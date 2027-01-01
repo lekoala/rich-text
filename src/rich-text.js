@@ -1514,6 +1514,8 @@ export class RichText {
         // Hidden=false remains the functional fallback.
       }
     }
+    // Or the list would be measured under the limit of its previous opening.
+    this.suggestionPopup.style.removeProperty("--available-height");
     this._positionSuggestion();
     this._stopSuggestionAutoUpdate?.();
     this._stopSuggestionAutoUpdate = autoUpdate(null, this.suggestionPopup, () => this._positionSuggestion());

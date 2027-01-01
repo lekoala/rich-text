@@ -83,7 +83,7 @@
     "prepublishOnly": "bun run verify"
   },
   "dependencies": {
-    "@lekoala/floating": "^0.3.1",
+    "@lekoala/floating": "^0.3.2",
     "dompurify": "^3.5.2",
     "squire-rte": "^2.4.11"
   },
