@@ -28,6 +28,7 @@ jobs:
           mkdir -p _site/src _site/dist
           cp -R demo _site/demo
           cp src/rich-text.css _site/src/
+          cp -R src/locales _site/src/locales
           cp dist/rich-text.standalone.min.js _site/dist/
           bun build ./src/index.js --target browser --format esm --outfile ./_site/src/index.js
           printf '%s\n' '<!doctype html><html lang="en"><meta charset="utf-8"><title>Rich text demos</title><meta http-equiv="refresh" content="0; url=demo/index.html"><a href="demo/index.html">Open the demos</a></html>' > _site/index.html
